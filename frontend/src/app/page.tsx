@@ -1,6 +1,7 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { fromEvent } from 'file-selector'
 import { useDropzone } from 'react-dropzone'
 import { Copy, Lock, Upload } from 'lucide-react'
 import { toast, Toaster } from 'react-hot-toast'
@@ -12,6 +13,7 @@ import { Switch, Match as UntypedMatch, CopyButton, DeleteButton, ExpirySelector
 const Match = UntypedMatch<UploadPhase | null>
 
 export default function Home() {
+    const uploadStarted = useRef(false)
     const [phase, setPhase] = useState<UploadPhase | null>(null)
     const [progress, setProgress] = useState<number>(0)
     const [uploadResult, setUploadResult] = useState<UploadResult | null>(null)
@@ -47,7 +49,12 @@ export default function Home() {
 
     const onDrop = useCallback((files: File[]) => {
         const file = files[0]
+        if (!file || uploadStarted.current) return
+        uploadStarted.current = true
         Uploader.uploadFile(file, onProgressChange, onUploadComplete).catch(e => {
+            uploadStarted.current = false
+            setProgress(0)
+            setPhase(null)
             console.error(e)
             toast.error(e.message, {
                 duration: 10000,
@@ -68,10 +75,40 @@ export default function Home() {
         }
     })
 
-    const { getRootProps, getInputProps, isDragActive } = useDropzone({ onDrop })
+    const { getRootProps, getInputProps, rootRef, isDragGlobal } = useDropzone({
+        onDrop,
+        disabled: phase !== null,
+        getFilesFromEvent: async event => {
+            if (uploadStarted.current) return []
+            if ('dataTransfer' in event && event.type === 'drop') {
+                const items = Array.from(event.dataTransfer?.items ?? [])
+                if (items.some(item => item.webkitGetAsEntry?.()?.isDirectory)) {
+                    throw new Error('Choose a file to upload. Folders are unsupported.')
+                }
+            }
+            return fromEvent(event)
+        },
+        onError: error => toast.error(error.message),
+    })
+    const showPageDrop = isDragGlobal && phase === null
+
+    useEffect(() => {
+        if (phase !== null) return
+        const onPageDrop = (event: DragEvent) => {
+            const root = rootRef.current
+            if (!root || !event.dataTransfer) return
+            if (event.target instanceof Node && root.contains(event.target)) return
+            event.preventDefault()
+            // Let the same dropzone extract and validate files while the drag data is readable.
+            root.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: event.dataTransfer }))
+        }
+        document.addEventListener('drop', onPageDrop)
+        return () => document.removeEventListener('drop', onPageDrop)
+    }, [phase, rootRef])
 
     return (
         <main className="flex flex-col justify-center items-center p-2">
+            {showPageDrop && <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-[60] border-2 border-white/60 bg-white/5" />}
             <Toaster containerStyle={{ marginTop: '4rem' }} toastOptions={{
                 style: {
                     background: 'hsl(0,0%,30%)',
@@ -83,10 +120,10 @@ export default function Home() {
 
                 {/* Waiting for file upload */}
                 <Match on={null}>
-                    <div className="flex flex-col gap-4 justify-center items-center bg-[hsla(0,0%,0%,.1)] p-8 w-10/12 h-1/2 md:w-8/12 lg:w-1/2 xl:w-4/12 2xl:w-4/12 rounded-md drop-shadow-md cursor-pointer md:hover:scale-105 transition ease-out duration-[.5s] backdrop-blur-xs" {...getRootProps()}>
-                        <Upload size={64} color="white" className={isDragActive ? 'transition-all animate-bounce' : 'transition-all'} />
+                    <div className="flex flex-col gap-4 justify-center items-center bg-[hsla(0,0%,0%,.1)] p-8 w-10/12 h-1/2 md:w-8/12 lg:w-1/2 xl:w-4/12 2xl:w-4/12 rounded-md drop-shadow-md cursor-pointer md:hover:scale-105 transition ease-out duration-[.5s] backdrop-blur-xs" {...getRootProps({ role: 'button' })}>
+                        <Upload size={64} color="white" className={showPageDrop ? 'animate-bounce' : ''} />
                         <span className="text-center">
-                            {isDragActive ? 'Drop the file here ...' : 'Drag and drop a file here, or click to select one'}
+                            {showPageDrop ? 'Drop the file to upload' : 'Drop a file anywhere on this page, or click here to select one'}
                         </span>
                         <input {...getInputProps()} />
                     </div>

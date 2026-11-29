@@ -42,11 +42,12 @@ test('serves pages, token URLs and cached assets without redirecting unknown pat
     }
 })
 
-test('frontend upload and token URLs preserve encryption, navigation and browser-only passwords', async ({ page, baseURL }) => {
+test('page-edge file drops and token URLs preserve encryption, navigation and browser-only passwords', async ({ page, baseURL }) => {
     const token = 'abcde'
     const fileName = 'private-test.txt'
     const contents = 'Private browser-encrypted file contents.'
     let uploaded: FormData | undefined
+    let uploadRequests = 0
     let challengeRequests = 0
     const requests: string[] = []
     const errors: string[] = []
@@ -59,6 +60,7 @@ test('frontend upload and token URLs preserve encryption, navigation and browser
         expect(new URL(request.url()).origin).toBe(new URL(baseURL!).origin)
         const path = new URL(request.url()).pathname
         if (path === '/v1/files' && request.method() === 'POST') {
+            uploadRequests++
             uploaded = await new Response(new Uint8Array(request.postDataBuffer()!), {
                 headers: { 'Content-Type': request.headers()['content-type'] },
             }).formData()
@@ -87,7 +89,9 @@ test('frontend upload and token URLs preserve encryption, navigation and browser
     })
 
     await page.goto('/')
-    await page.locator('input[type=file]').setInputFiles({ name: fileName, mimeType: 'text/plain', buffer: Buffer.from(contents) })
+    await page.locator('header').drop({
+        files: { name: fileName, mimeType: 'text/plain', buffer: Buffer.from(contents) },
+    }, { position: { x: 5, y: 5 } })
     await page.getByText('Copy Password', { exact: true }).click()
     const password = await page.evaluate(() => navigator.clipboard.readText())
     await page.getByText('Copy Link only', { exact: true }).click()
@@ -130,4 +134,59 @@ test('frontend upload and token URLs preserve encryption, navigation and browser
         expect(request).not.toContain(encodeURIComponent(password))
     }
     expect(errors).toEqual([])
+    expect(uploadRequests).toBe(1)
+})
+
+test('an active upload ignores another drop and a failed upload can be retried with the file picker', async ({ page }) => {
+    const file = { name: 'retry.txt', mimeType: 'text/plain', buffer: Buffer.from('retry') }
+    const firstUpload = Promise.withResolvers<void>()
+    let uploads = 0
+    await page.route('**/v1/files*', async route => {
+        if (++uploads === 1) {
+            await firstUpload.promise
+            await route.fulfill({ status: 503, json: { reason: 'Upload temporarily unavailable' } })
+        } else {
+            await route.fulfill({ json: { access_token: 'abcde', update_token: '12345678' } })
+        }
+    })
+
+    await page.goto('/')
+    const picker = page.getByRole('button', { name: /click here to select one/i })
+    await picker.drop({ files: file })
+    await expect.poll(() => uploads).toBe(1)
+    await page.locator('header').drop({ files: file })
+    firstUpload.resolve()
+    await expect(page.getByText('Upload temporarily unavailable')).toBeVisible()
+
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), picker.click()])
+    await chooser.setFiles(file)
+    await page.getByText('Copy Password', { exact: true }).click({ trial: true })
+    expect(uploads).toBe(2)
+})
+
+test('text, system files and folders leave the picker available on both drop targets', async ({ page, context }) => {
+    let uploads = 0
+    await page.route('**/v1/files*', route => {
+        uploads++
+        return route.abort()
+    })
+    const chromium = await context.newCDPSession(page)
+    for (const target of ['header', 'button']) {
+        await page.goto('/')
+        const picker = page.getByRole('button', { name: /click here to select one/i })
+        const zone = target === 'header' ? page.locator('header') : picker
+        await zone.drop({ data: { 'text/plain': 'just text' } })
+        await zone.drop({ files: { name: '.DS_Store', mimeType: 'application/octet-stream', buffer: Buffer.from('metadata') } })
+        const bounds = (await zone.boundingBox())!
+        // Chromium exposes a real directory entry when dragging a local directory.
+        for (const type of ['dragEnter', 'dragOver', 'drop'] as const) {
+            await chromium.send('Input.dispatchDragEvent', {
+                type, x: bounds.x + 5, y: bounds.y + 5,
+                data: { items: [], files: [__dirname], dragOperationsMask: 1 },
+            })
+        }
+        await expect(page.getByText(/folders are unsupported/i)).toBeVisible()
+        await picker.click({ trial: true })
+    }
+    expect(uploads).toBe(0)
 })

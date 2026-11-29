@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#111212">
+  <meta name="description" content="Self-hosted, end-to-end encrypted file sharing. Install hdrop on your VPS with local or S3-compatible storage.">
+  <title>Self-hosted E2EE file sharing</title>
+  <link rel="icon" href="./assets/hdrop.png" type="image/png">
+  <link rel="stylesheet" href="./site.css">
+  <script src="./site.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header>
+    <h1><span class="sr-only">hdrop</span><span class="wordmark" aria-hidden="true">█         █
+█▄▄▄   ▄▄▄█ ▄ ▄▄▄  ▄▄▄  ▄▄▄▄
+█▀  █ █  ▀█ █▀    █   █ █▀  █
+█   █ ▀▄▄▄█ █     ▀▄▄▄▀ █▄▄▄▀
+                        █</span></h1>
+    <a href="https://github.com/ZitaneLabs/hdrop">GitHub</a>
+  </header>
+
+  <main id="main">
+    <p class="lead">Self-hosted, end-to-end encrypted file hosting & sharing.</p>
+    <p class="summary">Your browser encrypts the file and its name before upload. Store it on disk or S3-compatible storage. Share the link and password.</p>
+
+    <section id="install" aria-labelledby="install-title">
+      <h2 id="install-title">Install on a VPS</h2>
+      <div class="command-line">
+        <span class="prompt" aria-hidden="true">$</span>
+        <pre><code id="commands">git clone https://github.com/<wbr>ZitaneLabs/hdrop.git &amp;&amp; ./hdrop/scripts/vps-install.sh --start</code></pre>
+        <button id="copy" type="button" aria-label="Copy install command" hidden>
+          <span id="copy-label">Copy</span>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="9" y="8" width="12" height="14" rx="2"/>
+            <path d="M5 16H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+          </svg>
+        </button>
+      </div>
+      <span id="copy-status" role="status" class="sr-only"></span>
+      <p class="note">Use a Debian or Ubuntu VPS with a hostname and TCP ports 80 and 443 free and reachable. <a href="https://github.com/ZitaneLabs/hdrop/blob/development/docs/installation.md#single-vps">Setup guide</a></p>
+    </section>
+
+    <div class="details">
+      <figure>
+        <figcaption>
+          <span>Interface</span>
+          <fieldset>
+            <legend class="sr-only">Preview screen</legend>
+            <label><input type="radio" name="preview" value="upload" aria-controls="upload-screen">Upload</label>
+            <label><input type="radio" name="preview" value="share" aria-controls="share-screen" checked>Share link</label>
+          </fieldset>
+        </figcaption>
+        <img id="upload-screen" src="./assets/upload.webp" width="1280" height="800" alt="The hdrop upload screen with a drop zone and file picker.">
+        <img id="share-screen" src="./assets/share.webp" width="1280" height="800" alt="A completed upload with expiry choices and controls to copy the share link or password, or delete the file.">
+      </figure>
+
+      <section class="guides" aria-labelledby="guides-title">
+        <h2 id="guides-title">Guides</h2>
+        <dl>
+          <dt><a href="https://github.com/ZitaneLabs/hdrop/blob/development/docs/installation.md#digitalocean-managed-services">DigitalOcean</a></dt>
+          <dd>Droplet, Managed PostgreSQL and Spaces</dd>
+          <dt><a href="https://github.com/ZitaneLabs/hdrop/blob/development/docs/installation.md#other-providers">AWS</a></dt>
+          <dd>EC2, RDS and S3</dd>
+          <dt><a href="https://github.com/ZitaneLabs/hdrop/blob/development/docs/crypto.md">Encryption</a></dt>
+          <dd>File encryption and key derivation</dd>
+        </dl>
+      </section>
+    </div>
+  </main>
+
+  <footer>
+    <a href="https://github.com/ZitaneLabs">Zitane Labs</a>
+    <a href="https://github.com/ZitaneLabs/hdrop/blob/development/LICENSE">AGPLv3</a>
+  </footer>
+</body>
+</html>

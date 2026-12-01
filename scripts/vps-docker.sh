@@ -69,6 +69,8 @@ vps_buildx_ready() {
 vps_ensure_plugins() {
     local minimum_compose=2.24.0 need_compose=0 need_buildx=0 package buildx
     local -a compose_packages install_packages=()
+    # Release overrides extend included services (docker/compose#11482).
+    if [[ -n $release_tag ]]; then minimum_compose=2.24.6; fi
     vps_compose_supported "$minimum_compose" "$("${docker_cmd[@]}" compose version --short 2>/dev/null)" || need_compose=1
     vps_buildx_ready || need_buildx=1
     if (( !need_compose && !need_buildx )); then return 0; fi

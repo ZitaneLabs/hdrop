@@ -13,6 +13,7 @@ export PATH="$work/bin:$PATH" VPS_TEST_LOG="$work/calls"
 touch "$VPS_TEST_LOG"
 ln -s /bin/false "$work/bin/sudo"
 ln -s /bin/false "$work/bin/apt-get"
+ln -s /bin/false "$work/bin/dpkg-query"
 
 cat > "$work/bin/docker" <<'MOCK'
 #!/usr/bin/env bash
@@ -41,7 +42,7 @@ case "$1" in
         exit 1 ;;
     compose)
         case "${*:2}" in
-            'version --short') echo 2.27.1 ;;
+            'version --short') echo "${TEST_COMPOSE_VERSION:-2.27.1}" ;;
             *'exec -T api printenv CORS_ORIGIN') sed -n 's/^HDROP_PUBLIC_URL=//p' .env ;;
             *'exec -T api printenv HDROP_IPV6') sed -n 's/^HDROP_IPV6=//p' .env ;;
             *'ps --orphans=false --format '*) printf '%s\n' "${UNHEALTHY_ID:-}" ;;
@@ -84,6 +85,8 @@ if "${installer[@]}" --update > "$work/output" 2>&1; then exit 1; fi
 grep -q 'Update requires an existing .env' "$work/output"
 if "${installer[@]}" </dev/null 2>/dev/null; then exit 1; fi
 [[ ! -s $VPS_TEST_LOG && ! -e .env ]]
+if HDROP_INSTALL_DIR=$work "${installer[@]}" --start > "$work/output" 2>&1; then exit 1; fi
+grep -q 'HDROP_INSTALL_DIR must point to the installation' "$work/output"
 
 export ROOTLESS=true TEST_DOCKER_ENDPOINT=unix:///run/user/1000/docker.sock
 if script -qec 'bash scripts/vps-install.sh --start' /dev/null </dev/null > "$work/output"; then exit 1; fi
@@ -119,7 +122,7 @@ grep -Fxq "    image: $probe_image" <(tr -d '\r' < "$scripts/../docker-compose.y
 unset ROOTLESS TEST_DOCKER_ENDPOINT
 
 : > "$VPS_TEST_LOG"
-"${installer[@]}" --start > "$work/output"
+TEST_COMPOSE_VERSION=2.24.0 "${installer[@]}" --start > "$work/output"
 grep -q '^hdrop is ready at https://files.example' "$work/output"
 grep -q 'up .*--wait' "$VPS_TEST_LOG"
 grep -Eq '^curl .* -6 .*https://files.example/status$' "$VPS_TEST_LOG"
@@ -193,4 +196,22 @@ done
 if FAIL_REFRESH=pull UNHEALTHY_ID=stale-proxy "${installer[@]}" --update > "$work/output" 2>&1; then exit 1; fi
 if grep -Eq '^stop | up | build( |$)|^buildx ' "$VPS_TEST_LOG"; then exit 1; fi
 cmp "$work/release.env.saved" .env
+
+managed=$work/hdrop
+version=$managed/.releases/v1.0.0
+mkdir -p "$version"
+cp -r scripts release.env "$version/"
+cp .env "$managed/"
+touch "$managed/docker-compose.override.yml"
+: > "$VPS_TEST_LOG"
+if bash "$version/scripts/vps-install.sh" --start > "$work/output" 2>&1; then exit 1; fi
+grep -q 'Use the verified release install command' "$work/output"
+[[ ! -e $version/.env && ! -s $VPS_TEST_LOG ]]
+if TEST_COMPOSE_VERSION=2.24.5 HDROP_INSTALL_DIR=$managed bash "$version/scripts/vps-install.sh" --update > "$work/output" 2>&1; then exit 1; fi
+grep -Fq 'Install Docker Compose 2.24.6 or newer' "$work/output"
+if grep -Eq '^compose -f|^pull |^run ' "$VPS_TEST_LOG"; then exit 1; fi
+TEST_COMPOSE_VERSION=2.24.6 HDROP_INSTALL_DIR=$managed bash "$version/scripts/vps-install.sh" --update > "$work/output"
+grep -q -- '-f docker-compose.override.yml .* pull --policy always$' "$VPS_TEST_LOG"
+grep -q 'hdrop is ready' "$work/output"
+cmp "$work/release.env.saved" "$managed/.env"
 echo 'VPS installer regression checks passed.'

@@ -36,6 +36,17 @@ else
     port_probe_image=caddy:2-alpine
 fi
 
+# The release downloader keeps each payload versioned and all operator state at a stable root.
+retry='rerun ./scripts/vps-install.sh --start'
+if [[ -n ${HDROP_INSTALL_DIR:-} ]]; then
+    [[ -n $release_tag && $(pwd -P) == "$HDROP_INSTALL_DIR/.releases/$release_tag" ]] ||
+        die 'HDROP_INSTALL_DIR must point to the installation containing this versioned release.'
+    cd -- "$HDROP_INSTALL_DIR"
+    retry='repeat the verified release install command with the same tag and installation directory'
+elif [[ -n $release_tag && $(pwd -P) == */.releases/"$release_tag" ]]; then
+    die 'Use the verified release install command from the original parent directory.'
+fi
+
 if [[ $action == --update && ! -f .env ]]; then
     echo 'Update requires an existing .env. Run ./scripts/vps-install.sh --start for first-time setup.' >&2
     exit 1
@@ -61,6 +72,9 @@ trap cleanup EXIT
 # Apply VPS networking to older .env files too. Explicit settings in .env take precedence.
 printf '%s\n' HDROP_IPV6=true HDROP_BUILD_NETWORK=host > "$setup_dir/network.env"
 compose=("${docker_cmd[@]}" compose -f docker-compose.yml --env-file "$setup_dir/network.env")
+if [[ -n ${HDROP_INSTALL_DIR:-} && -f docker-compose.override.yml ]]; then
+    compose+=(-f docker-compose.override.yml)
+fi
 if [[ -f .env ]]; then
     echo 'Reusing .env and the existing service volumes.'
 else
@@ -122,10 +136,8 @@ if [[ -n $unhealthy ]]; then
     mapfile -t containers <<< "$unhealthy"
     "${docker_cmd[@]}" stop "${containers[@]}"
 fi
-if ! "${compose[@]}" up -d --no-build "${up_pull[@]}" --wait --wait-timeout 300; then
-    echo 'Startup failed. Check docker compose ps -a and docker compose logs, then rerun --start.' >&2
-    exit 1
-fi
+"${compose[@]}" up -d --no-build "${up_pull[@]}" --wait --wait-timeout 300 ||
+    die "Startup failed. Check docker compose ps -a and docker compose logs, then $retry."
 # Read only the deployed public URL and network setting. Compose sets CORS_ORIGIN to HDROP_PUBLIC_URL.
 url=$("${compose[@]}" exec -T api printenv CORS_ORIGIN)
 ipv6=$("${compose[@]}" exec -T api printenv HDROP_IPV6)
@@ -137,7 +149,6 @@ if ! status=$(curl "${curl_args[@]}" --retry 18 --retry-all-errors --retry-delay
    [[ $status != OK ]] ||
    ! home_code=$(curl "${curl_args[@]}" --output /dev/null --write-out '%{http_code}' "$url/") ||
    [[ $home_code != 200 ]]; then
-    echo 'Services started, but the public check failed. Check DNS, TCP 80/443 and docker compose logs caddy, then rerun --start.' >&2
-    exit 1
+    die "Services started, but the public check failed. Check DNS, TCP 80/443 and docker compose logs caddy, then $retry."
 fi
 echo "hdrop is ready at $url"

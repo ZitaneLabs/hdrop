@@ -19,8 +19,8 @@ Open `http://localhost:3000`. Start the Rust API separately at
 
 ## Configuration and hosting
 
-For static hosting, use `frontend` as the project root, run `npm ci` and
-`npm run build`, then publish `out/`. For the Next.js server, keep
+For same-origin static hosting, unpack [verified `hdrop-web.tar.gz`](../docs/installation.md#verified-releases) into your document root.
+For a source build, run `npm ci` and `npm run build` in `frontend/`, then publish `out/`. For the Next.js server, keep
 `HDROP_WEB_RUNTIME=nextjs` set for both `npm run build` and `npm start`.
 Docker uses the `static` target by default, or use `--target nextjs`.
 

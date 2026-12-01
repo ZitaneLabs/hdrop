@@ -2,16 +2,55 @@
 
 | Deployment | Guide |
 | --- | --- |
-| One Linux VPS with local files and PostgreSQL | [Single VPS](#single-vps) (quickest) |
+| One Linux VPS with local files and PostgreSQL | [Prebuilt release](#verified-releases) or [build from source](#single-vps) |
 | Droplet with Managed PostgreSQL and Spaces | [DigitalOcean managed services](#digitalocean-managed-services) |
 | EC2 or another Docker host | [Other providers](#other-providers) |
 | DigitalOcean Marketplace | [One-click install (planned)](#digitalocean-marketplace-planned) |
 
-## Single VPS
-
 Point your hostname (e.g. `drop.example.com`) at the VPS using AAAA for reachable IPv6, A for reachable IPv4, or both. Open inbound **TCP 80 and 443** on both provider and host firewalls. Leave both ports free for Caddy to obtain a certificate and serve HTTPS.
 
-SSH in as your usual user. On Debian or Ubuntu the installer can set up Docker Engine, Buildx and Compose with sudo. Install Git to clone, or run the last command from your existing checkout.
+## Verified releases
+
+On a Debian or Ubuntu VPS (amd64 or arm64), install `curl` and a stable [GitHub CLI 2.102.0 or newer](https://github.com/cli/cli/blob/trunk/docs/install_linux.md). The installer can set up the required Docker Compose 2.24.6+ with sudo.
+
+Use a new or empty directory for a fresh install (default `./hdrop`) and the same release directory for updates. Run the [website's install command](https://zitanelabs.github.io/hdrop/) over SSH and follow the [first-start prompts](#first-start). Until the first stable release, the site shows the source command below.
+
+The Pages workflow verifies the installer's attestation and embeds its SHA-256 in the command. The command checks that digest before execution. The installer verifies the archive against the tagged GitHub Actions workflow, then pulls the wizard, Rust API and static Nginx frontend by digest. The VPS needs no Rust or Node.js toolchain. Allow outbound HTTPS to GitHub, its release assets, Sigstore trust roots and the image registries. IPv6-only hosts may need NAT64 for IPv4-only endpoints.
+
+For manual verification, run this in Bash from the parent of your intended `hdrop` directory. Enter a tag from [Releases](https://github.com/ZitaneLabs/hdrop/releases).
+
+```bash
+(
+  set -eu
+  read -rp 'Release tag (vX.Y.Z): ' tag
+  repo=ZitaneLabs/hdrop
+  url="https://github.com/$repo/releases/download/$tag"
+  tmp=$(mktemp -d)
+  trap 'rm -rf -- "$tmp"' EXIT
+  for file in install.sh hdrop-deploy.sigstore.json; do
+    curl -fsSL --proto '=https' --proto-redir '=https' "$url/$file" -o "$tmp/$file"
+  done
+  gh attestation verify "$tmp/install.sh" --bundle "$tmp/hdrop-deploy.sigstore.json" \
+    --repo "$repo" --signer-workflow "$repo/.github/workflows/release.yml" \
+    --source-ref "refs/tags/$tag" --deny-self-hosted-runners
+  bash "$tmp/install.sh" "$tag" "$PWD/hdrop"
+)
+```
+
+For an existing static host, download `hdrop-web.tar.gz` from the same release. Substitute it for `install.sh` in the verification command, then unpack it into your document root. Route `/v1/*` and `/status` to the same-origin API and apply the [frontend routing rules](../frontend/README.md#configuration-and-hosting).
+
+<details>
+<summary>Publishing a release (maintainers)</summary>
+
+Restrict release tag creation in repository rules. Push a stable `vX.Y.Z` tag on a tested `main` commit. The Release workflow builds the API, frontend and wizard for Linux amd64 and arm64, attests their image digests and publishes the verified files together from a draft. GitHub then locks the tag and assets.
+
+On the first run, make `hdrop-api`, `hdrop-web` and `hdrop-env` public in ZitaneLabs' package settings. If the anonymous pull check fails, rerun that job. Pages updates the install command after a successful release.
+
+</details>
+
+## Single VPS
+
+To build from source, SSH in as your usual user. On Debian or Ubuntu the installer can set up Docker Engine, Buildx and Compose with sudo. Install Git to clone, or run the last command from your existing checkout.
 
 ```sh
 git clone https://github.com/ZitaneLabs/hdrop.git
@@ -19,16 +58,18 @@ cd hdrop
 ./scripts/vps-install.sh --start
 ```
 
-1. Accept IPv6 if your AAAA record works. Choose `n` for IPv4 only.
-2. Enter the hostname without `https://`. Press **Enter** at the customization prompt for local storage, disk cache and bundled PostgreSQL.
-3. Wait for `hdrop is ready`. The installer builds the `hdrop-env` wizard, saves a private `.env`, starts Compose and checks the homepage and `/status` over trusted HTTPS. Caddy routes `/v1/*` and `/status` to the API and all pages to the static Nginx frontend.
+The source installer builds the `hdrop-env` wizard. The first build needs outbound access to Docker Hub and package registries (about 15 minutes on our test VPS). If an IPv6-only host cannot reach GitHub, copy a `git archive` tarball over SSH and extract it in a user-owned folder. It preserves executable permissions and works without `.git`.
 
-The first build needs outbound access to Docker Hub and package registries (about 15 minutes on our test VPS). If an IPv6-only host cannot reach GitHub, copy a `git archive` tarball over SSH and extract it in a user-owned folder. It preserves executable permissions and works without `.git`.
+### First start
+
+1. Accept IPv6 if your AAAA record works. Choose `n` for IPv4 only.
+2. Enter your public hostname without `https://`. Press **Enter** at the customization prompt for local storage, disk cache and bundled PostgreSQL.
+3. Both installers save a private `.env` in the installation directory, start Compose and check the homepage and `/status` over trusted HTTPS. When you see `hdrop is ready`, run `docker compose ps` there to see the services. Caddy routes `/v1/*` and `/status` to the API and all pages to the static Nginx frontend.
 
 <details>
-<summary>Existing Docker or manual Compose setup</summary>
+<summary>Existing Docker, rootless ports and manual source setup</summary>
 
-Use local Linux Docker Engine, Buildx and Compose 2.24+. Engine 27+ allocates IPv6 subnets automatically. Older versions need an IPv6 address pool.
+Use local Linux Docker Engine. Source builds require Buildx and Compose 2.24+. Engine 27+ allocates IPv6 subnets automatically. Older versions need an IPv6 address pool.
 
 For rootless Docker to publish 80/443, set the host's `net.ipv4.ip_unprivileged_port_start` to 80 or lower. With RootlessKit's built-in port driver, you can instead grant `CAP_NET_BIND_SERVICE` to `rootlesskit` and restart the user Docker service. The installer checks port access before building. [Docker rootless ports](https://docs.docker.com/engine/security/rootless/tips/#exposing-privileged-ports)
 
@@ -111,7 +152,7 @@ services:
       - ./postgres-ca.crt:/run/hdrop-postgres-ca.crt:ro
 ```
 
-Run Compose directly to load the override. The installer selects only the base file. Use `sudo docker compose` if system Docker is installed and your user lacks socket access.
+For source installs, run Compose directly to load the override. Use `sudo docker compose` if your user lacks access to the system Docker socket.
 
 ```sh
 docker compose config --quiet
@@ -138,10 +179,11 @@ Release requires a maintained image, first-boot setup and startup, clean-install
 
 ## Updates and backups
 
-Back up before updating. Run `git pull --ff-only` or unpack the new Git archive into the existing checkout. Keep the project directory, `.env` and any Compose override to reuse your volumes.
+Back up first. Keep the project directory, `.env` and any Compose override to reuse your volumes.
 
-- **VPS installer.** Run `./scripts/vps-install.sh --update` to pull enabled service images, rebuild the API and frontend with fresh bases, wait for healthy services and check public HTTPS. Retry a failed start with `./scripts/vps-install.sh --start`.
-- **Compose override.** Run these commands from the checkout, then repeat the browser check.
+- **Verified release.** [Install the new tag](#verified-releases) in the same directory. The installer verifies the bundle, reuses `.env` and `docker-compose.override.yml`, pulls the pinned images and checks HTTPS. If interrupted, retry the same tag and directory.
+- **Source checkout.** Run `git pull --ff-only` or unpack the new Git archive. Then `./scripts/vps-install.sh --update` pulls enabled images, rebuilds the API and frontend with fresh bases, waits for healthy services and checks public HTTPS. Retry a failed start with `./scripts/vps-install.sh --start`.
+- **Source checkout with a Compose override.** From the updated checkout, run the commands below, then repeat the browser check.
 
 ```sh
 docker compose pull --ignore-buildable --policy always
@@ -153,7 +195,7 @@ Bundled PostgreSQL tracks 19.x patches. Plan a migration for major upgrades. Eac
 
 **Before either backup**, pause incoming uploads and keep the stack running until in-flight uploads and pending storage operations finish. hdrop syncs ciphertext asynchronously, so an upload can return success before its ciphertext reaches persistent storage. Pending uploads can be lost even if you preserve the cache volume.
 
-**VPS backup.** Run `docker compose stop`, snapshot the Docker disk and attached volumes, then run `docker compose up -d --wait`. Keep a private copy of `.env`, the checkout version, CA and override if used. Restoring uploads needs both `postgres_data` (metadata) and `local_storage` (encrypted files). `caddy_data` and `caddy_config` hold HTTPS state.
+**VPS backup.** Run `docker compose stop`, snapshot the Docker disk and attached volumes, then run `docker compose up -d --wait`. Privately back up the installation directory and record its release tag or checkout revision. Include `.env` and any CA and override. Restoring uploads needs both `postgres_data` (metadata) and `local_storage` (encrypted files). `caddy_data` and `caddy_config` hold HTTPS state.
 
 **Managed backup.** Stop hdrop, then back up PostgreSQL and copy the encrypted objects. Test on a separate host, database and bucket with separate credentials. Existing shares retain their URLs. In the restored database, replace the prefix in `files."dataUrl"` with the copied bucket's public URL. Allow the test site's origin in bucket CORS, decrypt an unexpired share, and confirm the browser fetched it from the copy.
 
@@ -164,4 +206,4 @@ Bundled PostgreSQL tracks 19.x patches. Plan a migration for major upgrades. Eac
 | HTTPS fails or startup times out | Check DNS, inbound TCP 80/443 and port conflicts. Run `docker compose ps -a` and `docker compose logs --tail=80 caddy api`. For IPv6, run `curl -6 https://drop.example.com/status` from another network. Expect `OK`. |
 | API cannot connect to PostgreSQL | Check hostname, port, trusted sources, CA and migration permissions. Bundled PostgreSQL keeps its initial role password. If `.env` changed, restore the original credentials or rotate the role password and update both `DATABASE_URL` and `POSTGRES_PASSWORD`. |
 | Upload succeeds but download fails | Inspect the browser request to `S3_PUBLIC_URL`. For a 403, check object permissions. For a 200 with a CORS error, check the allowed origin. A direct bucket URL should name the bucket once. For a gateway, check which bucket it serves. |
-| Share links use the wrong domain | Check `HDROP_SITE_ADDRESS` (hostname) and `HDROP_PUBLIC_URL` (HTTPS origin). The frontend embeds URLs at build time. Rebuild it and recreate services after changes. [Frontend configuration](../frontend/README.md#configuration-and-hosting) |
+| Share links use the wrong domain | Check `HDROP_SITE_ADDRESS` (hostname) and `HDROP_PUBLIC_URL` (HTTPS origin). The prebuilt frontend uses the browser's origin. After changing source-build URLs, rebuild and recreate the frontend. [Frontend configuration](../frontend/README.md#configuration-and-hosting) |

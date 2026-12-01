@@ -37,9 +37,8 @@
 
 ## Production environment
 
-Point your domain at the VPS and run `./scripts/vps-install.sh --start` from the checkout.
-The wizard configures HTTPS, local file storage and PostgreSQL. The
-[installation guide](./docs/installation.md) covers prerequisites, managed services, backups and updates.
+Point your domain at your VPS or homelab server. [Verified releases](./docs/installation.md#verified-releases) ship the API and static frontend as Docker images for AMD64 and ARM64 Linux. A Raspberry Pi running 64-bit Debian or Ubuntu uses the ARM64 images.
+To build from source, run `./scripts/vps-install.sh --start` from a checkout. Both installers configure HTTPS, storage and PostgreSQL through the same wizard. See the [installation guide](./docs/installation.md) for managed services, backups and updates.
 
 ## Development
 

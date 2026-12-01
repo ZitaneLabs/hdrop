@@ -1,0 +1,223 @@
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - 'scripts/**'
+      - 'docker-compose.yml'
+      - 'caddy/**'
+      - 'prometheus/**'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency: release-${{ github.ref }}
+
+jobs:
+  check:
+    if: github.event_name == 'pull_request' || (github.repository == 'ZitaneLabs/hdrop' && !github.event.deleted)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: &checkout-action actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check release tag
+        if: github.event_name == 'push'
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          git merge-base --is-ancestor HEAD origin/main
+      # Repeat in each publishing job because GitHub can rerun individual jobs.
+      - &unpublished
+        name: Require an unpublished version
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft == false) | .tag_name' > "$RUNNER_TEMP/published-tags"
+          if grep -Fxq -- "$GITHUB_REF_NAME" "$RUNNER_TEMP/published-tags"; then
+            echo "::error::This release is already published."
+            exit 1
+          fi
+      - &packaging-dependency
+        name: Ensure system Python has PyYAML
+        run: |
+          if ! /usr/bin/python3 -c 'import yaml'; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends python3-yaml
+          fi
+      - name: Test release packaging and installation
+        run: |
+          bash scripts/tests/release-package.sh
+          bash scripts/tests/install-release.sh
+
+  build:
+    if: github.event_name == 'push'
+    needs: check
+    strategy:
+      matrix:
+        image: &hdrop-images [api, web, env]
+        arch: [amd64, arm64]
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+          - image: api
+            context: backend
+            file: backend/hdrop-server/Dockerfile
+          - image: web
+            context: frontend
+            file: frontend/Dockerfile
+            target: static
+          - image: env
+            context: backend
+            file: backend/hdrop-env/Dockerfile
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      api_amd64: ${{ steps.digest.outputs.api_amd64 }}
+      api_arm64: ${{ steps.digest.outputs.api_arm64 }}
+      web_amd64: ${{ steps.digest.outputs.web_amd64 }}
+      web_arm64: ${{ steps.digest.outputs.web_arm64 }}
+      env_amd64: ${{ steps.digest.outputs.env_amd64 }}
+      env_arm64: ${{ steps.digest.outputs.env_arm64 }}
+    steps:
+      - &checkout
+        uses: *checkout-action
+        with:
+          persist-credentials: false
+      - &login-ghcr
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: &setup-buildx docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: build
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          target: ${{ matrix.target }}
+          platforms: linux/${{ matrix.arch }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          outputs: type=image,name=ghcr.io/zitanelabs/hdrop-${{ matrix.image }},push-by-digest=true,name-canonical=true,push=true
+      - id: digest
+        env:
+          KEY: ${{ matrix.image }}_${{ matrix.arch }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: echo "$KEY=$DIGEST" >> "$GITHUB_OUTPUT"
+
+  index:
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        image: *hdrop-images
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    outputs:
+      api: ${{ steps.index.outputs.api }}
+      web: ${{ steps.index.outputs.web }}
+      env: ${{ steps.index.outputs.env }}
+    env:
+      IMAGE: ghcr.io/zitanelabs/hdrop-${{ matrix.image }}
+    steps:
+      - *unpublished
+      - *login-ghcr
+      - uses: *setup-buildx
+      - name: Publish multi-platform index
+        id: index
+        env:
+          NAME: ${{ matrix.image }}
+          AMD64: ${{ needs.build.outputs[format('{0}_amd64', matrix.image)] }}
+          ARM64: ${{ needs.build.outputs[format('{0}_arm64', matrix.image)] }}
+        run: |
+          docker buildx imagetools create --tag "$IMAGE:$GITHUB_REF_NAME" --metadata-file index.json \
+            "$IMAGE@$AMD64" "$IMAGE@$ARM64"
+          digest=$(jq -er '."containerimage.descriptor".digest' index.json)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "$NAME=$IMAGE@$digest" >> "$GITHUB_OUTPUT"
+      - uses: &attest-action actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.index.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+  publish:
+    needs: index
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - *unpublished
+      - *checkout
+      - *packaging-dependency
+      - name: Check public images and package deployment
+        env:
+          API: ${{ needs.index.outputs.api }}
+          WEB: ${{ needs.index.outputs.web }}
+          WIZARD: ${{ needs.index.outputs.env }}
+        run: |
+          for image in "$API" "$WEB" "$WIZARD"; do
+            docker buildx imagetools inspect --raw "$image" > "$RUNNER_TEMP/index.json" || {
+              echo "::error::Cannot read $image anonymously. Check GHCR visibility, then rerun the failed job."
+              exit 1
+            }
+            jq -e '[.manifests[].platform | select(.os=="linux") | .architecture] | unique == ["amd64","arm64"]' \
+              "$RUNNER_TEMP/index.json" >/dev/null
+          done
+          bash scripts/release/package.sh "$GITHUB_REF_NAME" dist "$API" "$WEB" "$WIZARD"
+          cp scripts/install-release.sh dist/install.sh
+          docker run --rm --network none --read-only --entrypoint tar "$WEB" \
+            -C /usr/share/nginx/html -cf - . | gzip -n > dist/hdrop-web.tar.gz
+      - uses: *attest-action
+        id: assets
+        with:
+          subject-path: |
+            dist/hdrop-deploy.tar.gz
+            dist/install.sh
+            dist/hdrop-web.tar.gz
+      - name: Verify and publish release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.assets.outputs.bundle-path }}
+        run: |
+          cp "$BUNDLE" dist/hdrop-deploy.sigstore.json
+          assets=(dist/install.sh dist/hdrop-deploy.tar.gz dist/hdrop-web.tar.gz)
+          for asset in "${assets[@]}"; do
+            gh attestation verify "$asset" --repo "$GITHUB_REPOSITORY" \
+              --bundle dist/hdrop-deploy.sigstore.json --source-ref "$GITHUB_REF" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --deny-self-hosted-runners
+          done
+          git fetch --no-tags origin "$GITHUB_REF"
+          test "$(git rev-parse FETCH_HEAD^{commit})" = "$(git rev-parse HEAD)"
+          if ! gh release view "$GITHUB_REF_NAME" --json isDraft >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --verify-tag --draft --generate-notes
+          fi
+          gh release view "$GITHUB_REF_NAME" --json isDraft,assets | jq -e --args '
+            .isDraft and all(.assets[].name; IN($ARGS.positional[]))
+          ' "${assets[@]#dist/}" hdrop-deploy.sigstore.json >/dev/null || {
+            echo "::error::Expected a draft containing only hdrop release assets."; exit 1;
+          }
+          gh release upload "$GITHUB_REF_NAME" "${assets[@]}" dist/hdrop-deploy.sigstore.json --clobber
+          gh release edit "$GITHUB_REF_NAME" --prerelease=false --draft=false

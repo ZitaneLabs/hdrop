@@ -5,7 +5,8 @@ set -euo pipefail
 scripts=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-mkdir -p "$work/repo/scripts" "$work/bin"
+mkdir -p "$work/repo/scripts" "$work/repo/backend/hdrop-env" "$work/bin"
+touch "$work/repo/backend/hdrop-env/Dockerfile"
 cp "$scripts"/{vps-install,vps-docker}.sh "$work/repo/scripts/"
 cd "$work/repo"
 export PATH="$work/bin:$PATH" VPS_TEST_LOG="$work/calls"
@@ -23,7 +24,8 @@ case "$1" in
         if [[ ${2:-} == --format ]]; then
             if [[ ${ROOTLESS:-} == true ]]; then echo '["name=rootless"]'; else echo '[]'; fi
         fi ;;
-    buildx|build) ;;
+    buildx|build) [[ -z ${NO_BUILDX:-} ]] ;;
+    pull) [[ ${FAIL_REFRESH:-} != wizard ]] ;;
     stop) [[ ${2:-} == stale-proxy ]] ;;
     run)
         if [[ $* == *' --publish '* ]]; then
@@ -43,7 +45,7 @@ case "$1" in
             *'exec -T api printenv CORS_ORIGIN') sed -n 's/^HDROP_PUBLIC_URL=//p' .env ;;
             *'exec -T api printenv HDROP_IPV6') sed -n 's/^HDROP_IPV6=//p' .env ;;
             *'ps --orphans=false --format '*) printf '%s\n' "${UNHEALTHY_ID:-}" ;;
-            *'pull --ignore-buildable --policy always') [[ ${FAIL_REFRESH:-} != pull ]] ;;
+            *'pull --ignore-buildable --policy always'|*'pull --policy always') [[ ${FAIL_REFRESH:-} != pull ]] ;;
             *'build --pull') [[ ${FAIL_REFRESH:-} != build ]] ;;
             *'config --quiet'|*' build'|*'up -d --no-build --wait --wait-timeout 300'|*'up -d --no-build --pull never --wait --wait-timeout 300') ;;
             *) exit 1 ;;
@@ -150,4 +152,45 @@ grep -Eq '^curl .* -6 .*https://files.example/$' "$VPS_TEST_LOG"
 grep -q '^hdrop is ready at https://files.example' "$work/output"
 if grep -Eq '^(buildx build|run) ' "$VPS_TEST_LOG"; then exit 1; fi
 cmp "$work/original.env" .env
+
+# The deployment archive contains release metadata and no sources.
+rm backend/hdrop-env/Dockerfile .env
+: > "$VPS_TEST_LOG"
+if "${installer[@]}" --start > "$work/output" 2>&1; then exit 1; fi
+grep -q 'Missing release.env' "$work/output"
+printf 'HDROP_RELEASE_TAG=v1.0.0\nHDROP_WIZARD_IMAGE=ghcr.io/zitanelabs/hdrop-env:latest\n' > release.env
+if "${installer[@]}" --start > "$work/output" 2>&1; then exit 1; fi
+grep -q 'Invalid release.env' "$work/output"
+[[ ! -s $VPS_TEST_LOG ]]
+
+wizard_image=ghcr.io/zitanelabs/hdrop-env@sha256:$(printf '%064x' 1)
+printf 'HDROP_RELEASE_TAG=v1.0.0\nHDROP_WIZARD_IMAGE=%s\n' "$wizard_image" > release.env
+export NO_BUILDX=true
+if printf '\n' | FAIL_REFRESH=wizard script -qec 'bash scripts/vps-install.sh --start' /dev/null > "$work/output"; then exit 1; fi
+grep -Fxq "pull $wizard_image" "$VPS_TEST_LOG"
+[[ ! -f .env ]]
+if grep -Eq '^buildx |^run | up ' "$VPS_TEST_LOG"; then exit 1; fi
+: > "$VPS_TEST_LOG"
+printf 'n\n' | ROOTLESS=true ROOTLESS_PUBLISH=allowed script -qec 'bash scripts/vps-install.sh --start' /dev/null > "$work/output"
+grep -Fxq "run --rm --publish 127.0.0.1:1-79:8080 --entrypoint /bin/true $wizard_image" "$VPS_TEST_LOG"
+grep -Fxq "pull $wizard_image" "$VPS_TEST_LOG"
+grep -Fq ":/output $wizard_image --vps --output /output/.env" "$VPS_TEST_LOG"
+grep -Fxq HDROP_IPV6=false .env
+grep -q 'hdrop is ready' "$work/output"
+if grep -Eq '^buildx | build( |$)' "$VPS_TEST_LOG"; then exit 1; fi
+cp .env "$work/release.env.saved"
+
+: > "$VPS_TEST_LOG"
+for action in --start --update; do
+    "${installer[@]}" "$action" > "$work/output"
+    grep -q 'hdrop is ready' "$work/output"
+    grep -q ' pull --policy always$' "$VPS_TEST_LOG"
+    grep -q ' up -d --no-build --pull never --wait --wait-timeout 300$' "$VPS_TEST_LOG"
+    if grep -Eq '^buildx | build( |$)|^run |^pull ' "$VPS_TEST_LOG"; then exit 1; fi
+    cmp "$work/release.env.saved" .env
+    : > "$VPS_TEST_LOG"
+done
+if FAIL_REFRESH=pull UNHEALTHY_ID=stale-proxy "${installer[@]}" --update > "$work/output" 2>&1; then exit 1; fi
+if grep -Eq '^stop | up | build( |$)|^buildx ' "$VPS_TEST_LOG"; then exit 1; fi
+cmp "$work/release.env.saved" .env
 echo 'VPS installer regression checks passed.'

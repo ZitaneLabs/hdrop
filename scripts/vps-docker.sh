@@ -6,13 +6,14 @@ vps_package_installed() {
 }
 
 vps_install_docker() (
-    local -a elevate=("$@")
+    local -a elevate=("$@") packages=(docker-ce docker-ce-cli containerd.io docker-compose-plugin)
+    if [[ -z $release_tag ]]; then packages+=(docker-buildx-plugin); fi
     local package tmp repo codename
     # shellcheck disable=SC1091
     . /etc/os-release || return 1
     case "$ID" in
         debian|ubuntu) ;;
-        *) echo "Install Docker Engine with the Compose and Buildx plugins on $ID, then rerun the installer." >&2; return 1 ;;
+        *) echo "Install Docker Engine and Compose on $ID (source builds also need Buildx), then rerun the installer." >&2; return 1 ;;
     esac
 
     for package in docker.io docker-compose docker-compose-v2 docker-doc docker-buildx podman-docker containerd runc; do
@@ -47,7 +48,7 @@ EOF
         "${elevate[@]}" install -m 0644 "$tmp/docker.sources" /etc/apt/sources.list.d/docker.sources || return 1
         "${elevate[@]}" apt-get update || return 1
     fi
-    "${elevate[@]}" apt-get install -y --no-remove docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin || return 1
+    "${elevate[@]}" apt-get install -y --no-remove "${packages[@]}" || return 1
     "${elevate[@]}" systemctl start docker
 )
 
@@ -61,11 +62,15 @@ vps_apt_candidate() {
     LC_ALL=C apt-cache policy "$1" | awk '$1 == "Candidate:" && $2 != "(none)" {print $2}'
 }
 
+vps_buildx_ready() {
+    [[ -n $release_tag ]] || "${docker_cmd[@]}" buildx version >/dev/null 2>&1
+}
+
 vps_ensure_plugins() {
     local minimum_compose=2.24.0 need_compose=0 need_buildx=0 package buildx
     local -a compose_packages install_packages=()
     vps_compose_supported "$minimum_compose" "$("${docker_cmd[@]}" compose version --short 2>/dev/null)" || need_compose=1
-    "${docker_cmd[@]}" buildx version >/dev/null 2>&1 || need_buildx=1
+    vps_buildx_ready || need_buildx=1
     if (( !need_compose && !need_buildx )); then return 0; fi
 
     if vps_package_installed docker-ce-cli; then
@@ -75,7 +80,7 @@ vps_ensure_plugins() {
         compose_packages=(docker-compose-v2 docker-compose)
         buildx=docker-buildx
     else
-        echo "Install Docker Compose $minimum_compose or newer and the Buildx plugin for your Docker installation, then retry." >&2
+        echo "Install Docker Compose $minimum_compose or newer (and Buildx for source builds), then retry." >&2
         return 1
     fi
     "$@" apt-get update || return 1
@@ -99,8 +104,8 @@ vps_ensure_plugins() {
         install_packages+=("$buildx")
     fi
     "$@" apt-get install -y --no-remove "${install_packages[@]}" || return 1
-    if ! vps_compose_supported "$minimum_compose" "$("${docker_cmd[@]}" compose version --short)" || ! "${docker_cmd[@]}" buildx version >/dev/null; then
-        echo "Docker could not load the required Compose and Buildx plugins after installation." >&2
+    if ! vps_compose_supported "$minimum_compose" "$("${docker_cmd[@]}" compose version --short)" || ! vps_buildx_ready; then
+        echo "Docker could not load the required CLI plugins after installation." >&2
         return 1
     fi
 }
@@ -152,7 +157,7 @@ vps_check_rootless_ports() {
 
     # Exercise the selected daemon's port driver. Docker picks a free privileged
     # loopback port so an existing Caddy can keep serving on 80 and 443.
-    if ! "${docker_cmd[@]}" run --rm --publish 127.0.0.1:1-79:8080 --entrypoint /bin/true caddy:2-alpine; then
+    if ! "${docker_cmd[@]}" run --rm --publish 127.0.0.1:1-79:8080 --entrypoint /bin/true "$1"; then
         echo 'Rootless Docker could not complete the port check for host TCP 80 and 443.' >&2
         echo 'For a privileged-port error, set net.ipv4.ip_unprivileged_port_start to 80 or lower on the host.' >&2
         echo "With RootlessKit's built-in port driver, you can also grant CAP_NET_BIND_SERVICE to rootlesskit and restart the user Docker service." >&2

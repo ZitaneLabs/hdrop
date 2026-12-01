@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+die() { echo "$*" >&2; exit 1; }
+
 usage() {
     echo 'Usage: ./scripts/vps-install.sh [--start | --update]'
-    echo 'Configure a single VPS. Add --start to build, start and check its public HTTPS endpoint.'
-    echo 'Use --update with an existing .env to pull service images, refresh build bases and deploy this checkout.'
+    echo 'Configure a single VPS. Add --start to start hdrop and check its public HTTPS endpoint.'
+    echo 'Use --update with an existing .env to deploy the current release bundle or refresh a source build.'
 }
 
 action=${1:-}
@@ -18,6 +20,22 @@ esac
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 source scripts/vps-docker.sh
 
+if [[ -f release.env ]]; then
+    mapfile -t release < release.env
+    [[ ${#release[@]} == 2 &&
+       ${release[0]} =~ ^HDROP_RELEASE_TAG=v[0-9]+\.[0-9]+\.[0-9]+$ &&
+       ${release[1]} =~ ^HDROP_WIZARD_IMAGE=ghcr\.io/[a-z0-9._-]+/hdrop-env@sha256:[0-9a-f]{64}$ ]] ||
+        die 'Invalid release.env. Reinstall the verified release bundle.'
+    release_tag=${release[0]#*=}
+    wizard_image=${release[1]#*=}
+    port_probe_image=$wizard_image
+else
+    [[ -f backend/hdrop-env/Dockerfile ]] || die 'Missing release.env or hdrop sources. Reinstall the verified bundle or use a complete checkout.'
+    release_tag=
+    wizard_image=hdrop-env:vps
+    port_probe_image=caddy:2-alpine
+fi
+
 if [[ $action == --update && ! -f .env ]]; then
     echo 'Update requires an existing .env. Run ./scripts/vps-install.sh --start for first-time setup.' >&2
     exit 1
@@ -30,7 +48,7 @@ fi
 ensure_docker
 security_options=$("${docker_cmd[@]}" info --format '{{json .SecurityOptions}}')
 if [[ -n $action && $security_options == *rootless* ]]; then
-    vps_check_rootless_ports
+    vps_check_rootless_ports "$port_probe_image"
 fi
 umask 077
 setup_dir=$(mktemp -d "$PWD/.hdrop-setup.XXXXXXXX")
@@ -56,16 +74,22 @@ else
         esac
     done
 
-    echo 'Building the configuration wizard...'
-    "${docker_cmd[@]}" buildx build --load --network "$build_network" -f backend/hdrop-env/Dockerfile \
-        -t hdrop-env:vps backend
+    if [[ -n $release_tag ]]; then
+        echo "Pulling the configuration wizard for $release_tag..."
+        "${docker_cmd[@]}" pull "$wizard_image"
+    else
+        echo 'Building the configuration wizard...'
+        "${docker_cmd[@]}" buildx build --load --network "$build_network" -f backend/hdrop-env/Dockerfile \
+            -t "$wizard_image" backend
+    fi
     wizard_user="$(id -u):$(id -g)"
     if [[ $security_options == *rootless* ]]; then
         wizard_user=0:0  # Root inside rootless Docker maps to the invoking user on the host.
     fi
     "${docker_cmd[@]}" run --rm -it --pull never --network none --user "$wizard_user" \
-        -v "$setup_dir:/output" hdrop-env:vps --vps --output /output/.env
-    printf '\nHDROP_IPV6=%s\nHDROP_BUILD_NETWORK=%s\n' "$ipv6" "$build_network" >> "$setup_dir/.env"
+        -v "$setup_dir:/output" "$wizard_image" --vps --output /output/.env
+    printf '\nHDROP_IPV6=%s\n' "$ipv6" >> "$setup_dir/.env"
+    if [[ -z $release_tag ]]; then printf 'HDROP_BUILD_NETWORK=%s\n' "$build_network" >> "$setup_dir/.env"; fi
     "${compose[@]}" --env-file "$setup_dir/.env" config --quiet
     # Publish a complete config without replacing credentials from another concurrent setup.
     ln -- "$setup_dir/.env" .env
@@ -79,13 +103,16 @@ if [[ -z $action ]]; then
     exit 0
 fi
 
-up_pull=()
-if [[ $action == --update ]]; then
+up_pull=(--pull never)
+if [[ -n $release_tag ]]; then
+    echo "Pulling service images for $release_tag..."
+    "${compose[@]}" pull --policy always
+elif [[ $action == --update ]]; then
     "${compose[@]}" pull --ignore-buildable --policy always
     "${compose[@]}" build --pull
-    up_pull=(--pull never)
 else
     "${compose[@]}" build
+    up_pull=()
 fi
 # Compose --wait fails immediately on an old unhealthy status. Start those
 # containers again in dependency order after the new images are available.

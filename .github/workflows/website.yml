@@ -1,16 +1,12 @@
 name: Website
 
 on:
-  pull_request:
-    branches: [development]
+  pull_request: &site-changes
+    branches: [main]
     paths:
       - 'website/**'
       - '.github/workflows/website.yml'
-  push:
-    branches: [development]
-    paths:
-      - 'website/**'
-      - '.github/workflows/website.yml'
+  push: *site-changes
   workflow_dispatch:
 
 permissions:
@@ -27,10 +23,10 @@ jobs:
           mkdir _site
           cp -r website/{index.html,site.css,site.js,assets} _site/
       - uses: actions/upload-pages-artifact@v5
-        if: github.ref == 'refs/heads/development'
+        if: github.ref == 'refs/heads/main'
 
   deploy:
-    if: github.ref == 'refs/heads/development'
+    if: github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     permissions:

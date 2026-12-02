@@ -86,7 +86,15 @@ impl ExpirationWorker {
         }
     }
 
+    /// Delete a file. A folder's members are deleted first, so none outlive it.
     pub async fn delete_file(&self, file: Uuid) -> Result<()> {
+        for member in self.database.get_member_uuids(file).await? {
+            self.delete_object(member).await?;
+        }
+        self.delete_object(file).await
+    }
+
+    async fn delete_object(&self, file: Uuid) -> Result<()> {
         // Check if file exists in cache
         let mut cache_error: bool = false;
         if self.cache.read().await.exists(file) {

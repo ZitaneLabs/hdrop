@@ -5,5 +5,7 @@ mod app_state;
 mod cache;
 mod multipart;
 mod routes;
+#[cfg(test)]
+mod tests;
 
 pub use cache::CacheVariant;

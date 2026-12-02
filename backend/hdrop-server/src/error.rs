@@ -2,6 +2,7 @@ use std::{io::Error as StdError, net::AddrParseError};
 
 use axum::{extract::multipart::MultipartError, http::StatusCode, response::IntoResponse, Json};
 use bincache::Error as BincacheError;
+use hdrop_db::error::Error as DbError;
 use hdrop_shared::ErrorResponse;
 use thiserror::Error;
 
@@ -40,6 +41,10 @@ pub enum Error {
     UpdateToken,
     #[error("Invalid Expiry")]
     InvalidExpiry,
+    #[error("Invalid folder members")]
+    InvalidMembers,
+    #[error("File belongs to a folder")]
+    FolderMember,
     #[error("Unable to locate file data")]
     InvalidFile,
     #[error("File upload failed: {reason}")]
@@ -70,7 +75,11 @@ impl Error {
             Self::InvalidChallenge => StatusCode::UNAUTHORIZED,
             Self::UpdateToken => StatusCode::UNAUTHORIZED,
             Self::InvalidExpiry => StatusCode::BAD_REQUEST,
+            Self::InvalidMembers => StatusCode::BAD_REQUEST,
+            Self::FolderMember => StatusCode::CONFLICT,
             Self::Database(e) if e.is_not_found() => StatusCode::NOT_FOUND,
+            Self::Database(DbError::UnauthorizedMember) => StatusCode::UNAUTHORIZED,
+            Self::Database(DbError::InvalidMember) => StatusCode::BAD_REQUEST,
             _ => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -83,6 +92,9 @@ impl IntoResponse for Error {
             Self::InvalidChallenge => "Challenge failed",
             Self::UpdateToken => "Wrong update token",
             Self::InvalidExpiry => "Invalid Expiry",
+            Self::InvalidMembers | Self::Database(DbError::InvalidMember) => "Invalid folder members",
+            Self::Database(DbError::UnauthorizedMember) => "Wrong update token",
+            Self::FolderMember => "File belongs to a folder, manage the folder instead",
             Self::InvalidFile => "Unable to locate file data",
             Self::Database(e) if e.is_not_found() => "No file found for given access token",
             Self::ProviderDeletion | Self::CacheDeletion => "File deletion failed",

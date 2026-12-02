@@ -146,22 +146,7 @@ impl Server {
         let request_body_limit_bytes = mb_to_bytes(env::single_file_limit_mb().unwrap_or(100));
 
         // Define API routes
-        let app = Router::new()
-            .route("/status", get(|| async { "OK" }))
-            .route(
-                "/v1/files",
-                post(upload_file).layer(DefaultBodyLimit::max(request_body_limit_bytes)), // 256MB
-            )
-            .route(
-                "/v1/files/{access_token}",
-                get(get_file).delete(delete_file),
-            )
-            .route("/v1/files/{access_token}/expiry", post(update_file_expiry))
-            .route(
-                "/v1/files/{access_token}/challenge",
-                get(get_challenge).post(verify_challenge),
-            )
-            .with_state(self.state)
+        let app = api_routes(self.state, request_body_limit_bytes)
             // Limit request body size
             .layer(RequestBodyLimitLayer::new(request_body_limit_bytes))
             // Use brotli compression if applicable
@@ -193,4 +178,24 @@ impl Server {
 
         Ok(())
     }
+}
+
+/// The API routes, without global middleware.
+pub(super) fn api_routes(state: Arc<AppState>, request_body_limit_bytes: usize) -> Router {
+    Router::new()
+        .route("/status", get(|| async { "OK" }))
+        .route(
+            "/v1/files",
+            post(upload_file).layer(DefaultBodyLimit::max(request_body_limit_bytes)), // 256MB
+        )
+        .route(
+            "/v1/files/{access_token}",
+            get(get_file).delete(delete_file),
+        )
+        .route("/v1/files/{access_token}/expiry", post(update_file_expiry))
+        .route(
+            "/v1/files/{access_token}/challenge",
+            get(get_challenge).post(verify_challenge),
+        )
+        .with_state(state)
 }

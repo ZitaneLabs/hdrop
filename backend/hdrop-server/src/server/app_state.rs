@@ -46,6 +46,21 @@ impl AppState {
         })
     }
 
+    #[cfg(test)]
+    pub fn from_parts(
+        provider: Box<dyn StorageProvider + Sync + Send>,
+        database: Database,
+        cache: CacheVariant,
+        provider_sync_tx: Sender<ProviderSyncEntry>,
+    ) -> Self {
+        AppState {
+            provider: Arc::new(RwLock::new(provider)),
+            database: Arc::new(database),
+            cache: Arc::new(RwLock::new(cache)),
+            provider_sync_tx,
+        }
+    }
+
     pub fn get_provider_sync_tx(&self) -> Sender<ProviderSyncEntry> {
         self.provider_sync_tx.clone()
     }

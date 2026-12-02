@@ -26,6 +26,7 @@ metrics-exporter-prometheus = "0.18"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 tracing = "0.1.44"
 sysinfo = "0.30"
+serde_json = "1"
 
 jiff.workspace = true
 uuid.workspace = true
@@ -36,3 +37,7 @@ metrics.workspace = true
 
 hdrop-db.workspace = true
 hdrop-shared.workspace = true
+
+[dev-dependencies]
+diesel = { version = "2.3", features = ["postgres"] }
+tower = { version = "0.5", features = ["util"] }

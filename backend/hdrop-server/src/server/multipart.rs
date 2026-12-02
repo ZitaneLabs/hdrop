@@ -1,4 +1,5 @@
 use axum::{body::Bytes, extract::Multipart};
+use hdrop_shared::requests::FolderMember;
 
 use crate::error::{Error, Result};
 
@@ -11,6 +12,8 @@ pub struct PartialUploadedFile {
     file_name_data: Option<String>,
     challenge_data: Option<String>,
     challenge_hash: Option<String>,
+    pending: Option<String>,
+    members: Option<String>,
     error: Option<String>,
 }
 
@@ -46,6 +49,12 @@ impl PartialUploadedFile {
                 "challenge_hash" => {
                     partial_data.challenge_hash = field.text().await.ok();
                 }
+                "pending" => {
+                    partial_data.pending = field.text().await.ok();
+                }
+                "members" => {
+                    partial_data.members = field.text().await.ok();
+                }
                 field => {
                     tracing::debug!("Unknown field: {field}")
                 }
@@ -65,6 +74,10 @@ pub struct UploadedFile {
     pub file_name_data: String,
     pub challenge_data: String,
     pub challenge_hash: String,
+    /// The file will be added to a folder and expires soon unless it is.
+    pub pending: bool,
+    /// Files to add to the folder whose manifest this is.
+    pub members: Vec<FolderMember>,
 }
 
 /// Convert initial struct into finalized struct. Fails if a field is missing.
@@ -90,6 +103,13 @@ impl TryFrom<PartialUploadedFile> for UploadedFile {
             challenge_hash: data
                 .challenge_hash
                 .ok_or(Error::FileDataConversion("file_name_hash"))?,
+            pending: data.pending.as_deref() == Some("true"),
+            members: data
+                .members
+                .map(|members| serde_json::from_str(&members))
+                .transpose()
+                .map_err(|_| Error::InvalidMembers)?
+                .unwrap_or_default(),
         })
     }
 }

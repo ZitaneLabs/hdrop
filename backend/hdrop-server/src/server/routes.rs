@@ -38,6 +38,10 @@ pub struct UpdateTokenQuery {
 }
 
 const MAX_EXPIRY_SECONDS: i64 = 86_400;
+/// Files uploaded for a folder expire after this unless the folder is completed.
+const PENDING_EXPIRY_SECONDS: i64 = 3_600;
+/// Each folder file derives its own key, which bounds how many fit in the pending window anyway.
+const MAX_FOLDER_MEMBERS: usize = 1_000;
 
 fn expires_at(created_at: Timestamp, seconds: i64) -> Result<Timestamp> {
     created_at
@@ -54,6 +58,9 @@ pub async fn upload_file(
     let data: UploadedFile = PartialUploadedFile::from_multipart(multipart_formdata)
         .await
         .try_into()?;
+    if data.members.len() > MAX_FOLDER_MEMBERS {
+        return Err(Error::InvalidMembers);
+    }
 
     // Upload to StorageProvider & update DB (S3 etc.)
     let uuid = Uuid::new_v4();
@@ -61,6 +68,11 @@ pub async fn upload_file(
     let access_token = state.database.generate_access_token().await?;
     let update_token = Database::generate_update_token();
     let time = Timestamp::now();
+    let lifetime = if data.pending {
+        PENDING_EXPIRY_SECONDS
+    } else {
+        MAX_EXPIRY_SECONDS
+    };
     let file = InsertFile {
         uuid,
         accessToken: access_token.clone(),
@@ -72,11 +84,15 @@ pub async fn upload_file(
         salt: data.salt,
         iv: data.iv,
         createdAt: time,
-        expiresAt: expires_at(time, MAX_EXPIRY_SECONDS)?,
+        expiresAt: expires_at(time, lifetime)?,
     };
 
-    // Inser Partial File into DB
-    let _ = state.database.insert_file(file).await?;
+    // Insert Partial File into DB, attaching its members if it is a folder
+    if data.members.is_empty() {
+        state.database.insert_file(file).await?;
+    } else {
+        state.database.insert_folder(file, data.members).await?;
+    }
 
     // Cache to ensure instant availability after upload
     state
@@ -172,7 +188,11 @@ pub async fn delete_file(
         .await?;
 
     if file.updateToken == query.update_token {
-        // Delete file
+        if file.parentUuid.is_some() {
+            return Err(Error::FolderMember);
+        }
+
+        // Delete file, including folder members
         let deletion_worker = ExpirationWorker::new(
             state.provider.clone(),
             state.database.clone(),
@@ -202,6 +222,10 @@ pub async fn update_file_expiry(
     }
 
     if file.updateToken == query.update_token {
+        if file.parentUuid.is_some() {
+            return Err(Error::FolderMember);
+        }
+
         file.expiresAt = expires_at(file.createdAt, expiry_data.expiry)?;
         state.database.update_file_expiry(file).await?;
 

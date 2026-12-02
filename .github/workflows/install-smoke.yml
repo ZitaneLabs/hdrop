@@ -1,0 +1,40 @@
+name: VPS installation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        method: [quick, verified, source]
+    runs-on: ${{ matrix.method == 'quick' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend/.nvmrc
+      - name: Prepare the browser and terminal driver
+        working-directory: frontend
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends expect libnss3-tools
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Independently render the expected website commands
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp website/index.html "$RUNNER_TEMP/expected.html"
+          python3 website/release-command.py "$RUNNER_TEMP/expected.html"
+          curl -fsSLo "$RUNNER_TEMP/live.html" https://zitanelabs.github.io/hdrop/
+      - name: Install and verify an encrypted transfer
+        run: bash scripts/tests/install-smoke.sh "${{ matrix.method }}"

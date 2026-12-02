@@ -5,7 +5,7 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.."
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir "$tmp/bin" "$tmp/downloads"
-export PATH="$tmp/bin:$PATH" INSTALLER="$tmp/fixture" RAN="$tmp/ran"
+export LC_ALL=C PATH="$tmp/bin:$PATH" INSTALLER="$tmp/fixture" RAN="$tmp/ran"
 cat > "$tmp/bin/gh" <<'MOCK'
 #!/usr/bin/env bash
 set -eu
@@ -25,9 +25,10 @@ cat > "$tmp/bin/curl" <<'MOCK'
 set -eu
 [[ $1 == -fsSLo && $3 == "https://github.com/ZitaneLabs/hdrop/releases/download/$TAG/install.sh" ]]
 cp "$INSTALLER" "$2"
+[[ $MODE != download-error ]]
 MOCK
 chmod +x "$tmp/bin/"*
-echo 'printf "%s" "$1" > "$RAN"' > "$INSTALLER"
+echo 'printf "%s\n" "$0" "$1" > "$RAN"' > "$INSTALLER"
 
 page=$tmp/index.html
 cp website/index.html "$page"
@@ -62,7 +63,6 @@ import re
 import sys
 
 page = Path(sys.argv[1]).read_text()
-assert "docs/installation.md#verify-the-installer" in page
 
 def command(method):
     match = re.search(rf'<code id="{method}-command"[^>]*>(.*?)</code>', page, re.S)
@@ -73,12 +73,21 @@ assert command("source") == "git clone https://github.com/ZitaneLabs/hdrop.git &
 print(command("verified"))
 PY
 )
-TMPDIR="$tmp/downloads" bash -c "$command"
-[[ $(cat "$RAN") == "$TAG" && -z $(ls -A "$tmp/downloads") ]]
+[[ $command == '( installer=$(mktemp) &&'* && $command == *'bash "$installer" '"$TAG )" ]]
+[[ $command != *trap* && $command != *'rm '* && $command != *--status* ]]
+export TMPDIR="$tmp/downloads"
+if MODE=download-error bash -c "$command" > "$tmp/log" 2>&1; then exit 1; fi
+[[ ! -e $RAN ]]
+bash -c "$command" > "$tmp/log"
+mapfile -t execution < "$RAN"
+[[ ${execution[0]} == "$TMPDIR/"* && ${execution[1]} == "$TAG" ]]
+grep -Fxq "${execution[0]}: OK" "$tmp/log"
+cmp "$INSTALLER" "${execution[0]}"
 rm "$RAN"
 echo '# altered after publication' >> "$INSTALLER"
-if TMPDIR="$tmp/downloads" bash -c "$command"; then exit 1; fi
-[[ ! -e $RAN && -z $(ls -A "$tmp/downloads") ]]
+if bash -c "$command" > "$tmp/log" 2>&1; then exit 1; fi
+grep -Fq ': FAILED' "$tmp/log"
+[[ ! -e $RAN ]]
 if [[ ${1:-} == --browser ]]; then
     cp -r website/{site.css,site.js,assets} "$tmp/"
     node frontend/scripts/test-website-install.mjs "$page"

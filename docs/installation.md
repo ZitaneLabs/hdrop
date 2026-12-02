@@ -15,9 +15,9 @@ For either prebuilt method, install `curl` and a stable [GitHub CLI 2.102.0 or n
 
 In an interactive SSH session, run an install command from the [hdrop website](https://zitanelabs.github.io/hdrop/#install) and follow the [first-start prompts](#first-start). Use a new or empty destination (default `./hdrop`) for a fresh release install and the same directory for updates.
 
-- **Quick install** pipes the latest stable installer directly into Bash. The installer itself runs without prior verification.
-- **Verified install** checks the installer's SHA-256 before running it. Pages verifies the installer's attestation before embedding that checksum in the command. Use this for fresh `v0.1.0` installs because that release cannot run its wizard through `curl | bash`.
-- **From source** builds hdrop locally from a [Git checkout](#single-vps). It takes longer and works before a stable release is available.
+- **Quick Install** (v0.1.1 and later) pipes the latest stable installer into Bash without verifying the installer itself.
+- **Verified Install** downloads a version-pinned installer and checks its SHA-256 before execution. Pages verifies the installer’s attestation before generating that checksum. The checksum result shows the path to the downloaded file, which remains available for inspection.
+- **From Source** builds hdrop locally from a [Git checkout](#single-vps). It takes longer and works before a stable release is available.
 
 Both release methods verify the deployment archive against the tagged GitHub Actions workflow, then pull the prebuilt wizard, Rust API and static Nginx frontend by digest. The VPS needs no Rust or Node.js toolchain. Allow outbound HTTPS to GitHub, its release assets, Sigstore trust roots and the image registries. IPv6-only hosts may need NAT64 for IPv4-only endpoints.
 
@@ -32,7 +32,7 @@ To check the installer's attestation independently, run this in Bash from the pa
   repo=ZitaneLabs/hdrop
   url="https://github.com/$repo/releases/download/$tag"
   tmp=$(mktemp -d)
-  trap 'rm -rf -- "$tmp"' EXIT
+  printf 'Installer and attestation directory: %s\n' "$tmp"
   for file in install.sh hdrop-deploy.sigstore.json; do
     curl -fsSL --proto '=https' --proto-redir '=https' "$url/$file" -o "$tmp/$file"
   done

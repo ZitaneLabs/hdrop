@@ -3,17 +3,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { fromEvent } from 'file-selector'
 import { useDropzone } from 'react-dropzone'
-import { Copy, Lock, Upload } from 'lucide-react'
+import { Copy, FolderUp, Lock, Upload } from 'lucide-react'
 import { toast, Toaster } from 'react-hot-toast'
 import Wave from 'react-wavify'
 
-import { ApiClient, Uploader, UploadPhase, UploadResult } from '@/api'
+import { ApiClient, FolderSelection, Uploader, UploadPhase, UploadResult, isSingleFile, selectionFromEntries, selectionFromFiles } from '@/api'
 import { Switch, Match as UntypedMatch, CopyButton, DeleteButton, ExpirySelector } from '@/components'
 
 const Match = UntypedMatch<UploadPhase | null>
 
 export default function Home() {
     const uploadStarted = useRef(false)
+    // Dropped folders, read while the drop event is dispatched
+    const droppedSelection = useRef<FolderSelection | null>(null)
+    const folderInput = useRef<HTMLInputElement>(null)
     const [phase, setPhase] = useState<UploadPhase | null>(null)
     const [progress, setProgress] = useState<number>(0)
     const [uploadResult, setUploadResult] = useState<UploadResult | null>(null)
@@ -47,11 +50,15 @@ export default function Home() {
         setUploadResult(uploadResult)
     }
 
-    const onDrop = useCallback((files: File[]) => {
-        const file = files[0]
-        if (!file || uploadStarted.current) return
+    const startUpload = useCallback((selection: FolderSelection) => {
+        if (selection.files.length === 0 && selection.directories.length === 0) return
+        if (uploadStarted.current) return
         uploadStarted.current = true
-        Uploader.uploadFile(file, onProgressChange, onUploadComplete).catch(e => {
+        // One loose file keeps the ordinary upload. Anything else is shared as a folder.
+        const upload = isSingleFile(selection)
+            ? Uploader.uploadFile(selection.files[0].file, onProgressChange, onUploadComplete)
+            : Uploader.uploadFolder(selection, onProgressChange, onUploadComplete)
+        upload.catch(e => {
             uploadStarted.current = false
             setProgress(0)
             setPhase(null)
@@ -62,11 +69,17 @@ export default function Home() {
         })
     }, [])
 
+    const onDrop = useCallback((files: File[]) => {
+        const selection = droppedSelection.current ?? selectionFromFiles(files)
+        droppedSelection.current = null
+        startUpload(selection)
+    }, [startUpload])
+
     const onPaste = useCallback((e: ClipboardEvent) => {
         if (e.clipboardData === null) return
         if (e.clipboardData.files.length === 0) return
-        onDrop(Array.from(e.clipboardData.files))
-    }, [onDrop])
+        startUpload(selectionFromFiles(Array.from(e.clipboardData.files)))
+    }, [startUpload])
 
     useEffect(() => {
         window.addEventListener('paste', onPaste)
@@ -80,10 +93,16 @@ export default function Home() {
         disabled: phase !== null,
         getFilesFromEvent: async event => {
             if (uploadStarted.current) return []
+            droppedSelection.current = null
             if ('dataTransfer' in event && event.type === 'drop') {
-                const items = Array.from(event.dataTransfer?.items ?? [])
-                if (items.some(item => item.webkitGetAsEntry?.()?.isDirectory)) {
-                    throw new Error('Choose a file to upload. Folders are unsupported.')
+                // Entries are only readable while the drop event is dispatched, so take them first.
+                const entries = Array.from(event.dataTransfer?.items ?? [])
+                    .map(item => item.webkitGetAsEntry?.())
+                    .filter(entry => entry != null)
+                if (entries.some(entry => entry.isDirectory)) {
+                    const selection = await selectionFromEntries(entries)
+                    droppedSelection.current = selection
+                    return selection.files.map(({ file }) => file)
                 }
             }
             return fromEvent(event)
@@ -123,10 +142,19 @@ export default function Home() {
                     <div className="flex flex-col gap-4 justify-center items-center bg-[hsla(0,0%,0%,.1)] p-8 w-10/12 h-1/2 md:w-8/12 lg:w-1/2 xl:w-4/12 2xl:w-4/12 rounded-md drop-shadow-md cursor-pointer md:hover:scale-105 transition ease-out duration-[.5s] backdrop-blur-xs" {...getRootProps({ role: 'button' })}>
                         <Upload size={64} color="white" className={showPageDrop ? 'animate-bounce' : ''} />
                         <span className="text-center">
-                            {showPageDrop ? 'Drop the file to upload' : 'Drop a file anywhere on this page, or click here to select one'}
+                            {showPageDrop ? 'Drop to upload' : 'Drop files or a folder anywhere on this page, or click here to select files'}
                         </span>
                         <input {...getInputProps()} />
                     </div>
+                    {/* Outside the dropzone, whose click handler would open its own file dialog */}
+                    <button className="flex gap-2 items-center mt-4 px-3 py-1 rounded-md text-sm text-gray-300 hover:bg-[hsla(0,0%,0%,.1)]" onClick={() => folderInput.current?.click()}>
+                        <FolderUp size={16} />
+                        Select a folder
+                    </button>
+                    <input ref={folderInput} type="file" className="hidden" {...{ webkitdirectory: '' }} onChange={event => {
+                        startUpload(selectionFromFiles(Array.from(event.target.files ?? [])))
+                        event.target.value = ''
+                    }} />
                 </Match>
 
                 {/* File encryption */}

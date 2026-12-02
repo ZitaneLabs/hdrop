@@ -1,10 +1,9 @@
-import { AesGcm, Base64, CHALLENGE_XOR_MASK, FILE_NAME_XOR_MASK, FILE_AAD, FILE_NAME_AAD, CHALLENGE_AAD, Pbkdf2, Sha256 } from "@/crypto"
-import { ApiClient } from './'
+import { AesGcm, Base64, CHALLENGE_XOR_MASK, FILE_NAME_XOR_MASK, FILE_AAD, FILE_NAME_AAD, CHALLENGE_AAD, FOLDER_AAD, Pbkdf2, Sha256 } from "@/crypto"
+import { ApiClient, FolderManifest, parseManifest } from './'
 
 export type DownloadPhase = "validating" | "downloading" | "decrypting" | "done"
-export type DownloadResult = {
-    data: ArrayBuffer
-}
+/** A file's contents, or a folder's manifest whose files download on demand. */
+export type DownloadResult = { data: ArrayBuffer } | { folder: FolderManifest }
 
 export type DownloadProgressHandler = (phase: DownloadPhase, progress: number) => void
 export type DownloadCompleteHandler = (result: DownloadResult) => void
@@ -48,11 +47,18 @@ export default class Downloader {
             onProgressChange('downloading', progress);
         })
 
-        // Decrypt file
+        // Decrypt file, or the manifest if this is a folder.
+        // Authentication lets exactly one domain succeed. Manifests are small, so trying it second is cheap.
         onProgressChange('decrypting', 1);
-        const decryptedFile = await AesGcm.decrypt(fileBytes, derivedKey.key, aesBaseParams, FILE_AAD)
+        let result: DownloadResult
+        try {
+            result = { data: await AesGcm.decrypt(fileBytes, derivedKey.key, aesBaseParams, FILE_AAD) }
+        } catch (e) {
+            const manifest = await AesGcm.decrypt(fileBytes, derivedKey.key, aesBaseParams, FOLDER_AAD).catch(() => { throw e })
+            result = { folder: parseManifest(manifest) }
+        }
 
-        onDownloadComplete({ data: decryptedFile })
+        onDownloadComplete(result)
         onProgressChange('done', 1);
     }
 }

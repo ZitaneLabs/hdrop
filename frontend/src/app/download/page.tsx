@@ -6,7 +6,7 @@ import { Cpu, Key } from "lucide-react"
 import Wave from "react-wavify"
 
 import { Downloader, DownloadPhase, DownloadResult } from "@/api"
-import { Switch, Match as UntypedMatch, PasswordField, FilePreview } from "@/components"
+import { Switch, Match as UntypedMatch, PasswordField, FilePreview, FolderBrowser } from "@/components"
 
 const Match = UntypedMatch<DownloadPhase | null>
 
@@ -114,9 +114,11 @@ export default function DownloadFilePage() {
                     </div>
                 </Match>
 
-                {/* Preview */}
+                {/* Preview, or browse a folder */}
                 <Match on='done'>
-                    <FilePreview data={result?.data} fileName={fileName ?? ''} />
+                    {result && 'folder' in result
+                        ? <FolderBrowser name={fileName ?? ''} manifest={result.folder} />
+                        : <FilePreview data={result?.data} fileName={fileName ?? ''} />}
                 </Match>
             </Switch>
         </main>

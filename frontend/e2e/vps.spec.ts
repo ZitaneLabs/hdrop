@@ -6,7 +6,7 @@ test('a deployed VPS can upload, decrypt and delete a file', async ({ page, cont
     test.skip(!site, 'Set HDROP_TEST_URL to the HTTPS deployment to check')
     const contents = 'hdrop VPS installation check'
     await page.goto(site)
-    await page.locator('input[type=file]').setInputFiles({
+    await page.locator('input[type=file][multiple]').setInputFiles({
         name: 'vps-check.txt', mimeType: 'text/plain', buffer: Buffer.from(contents),
     })
     const remove = page.getByText('Delete', { exact: true })

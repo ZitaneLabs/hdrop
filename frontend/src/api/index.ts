@@ -12,5 +12,6 @@ export {
     type UploadResult
 } from './Uploader'
 
+export * from './Folder'
 export * from './request'
 export * from './response'

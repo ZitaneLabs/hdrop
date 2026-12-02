@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { CDPSession, Locator, expect, test } from '@playwright/test'
 
 test('serves pages, token URLs and cached assets without redirecting unknown paths', async ({ request }) => {
     const isStatic = (process.env.FRONTEND_RUNTIME || 'static') === 'static'
@@ -116,7 +116,7 @@ test('page-edge file drops and token URLs preserve encryption, navigation and br
     await page.goBack()
     await expect(page.locator('textarea[readonly]')).toHaveValue(contents)
     await page.getByRole('link', { name: 'Upload', exact: true }).click()
-    await expect(page.locator('input[type=file]')).toBeAttached()
+    await expect(page.locator('input[type=file][multiple]')).toBeAttached()
 
     // A link without a fragment waits for a manually entered password.
     const challengeCount = challengeRequests
@@ -151,7 +151,7 @@ test('an active upload ignores another drop and a failed upload can be retried w
     })
 
     await page.goto('/')
-    const picker = page.getByRole('button', { name: /click here to select one/i })
+    const picker = page.getByRole('button', { name: /click here to select files/i })
     await picker.drop({ files: file })
     await expect.poll(() => uploads).toBe(1)
     await page.locator('header').drop({ files: file })
@@ -164,7 +164,7 @@ test('an active upload ignores another drop and a failed upload can be retried w
     expect(uploads).toBe(2)
 })
 
-test('text, system files and folders leave the picker available on both drop targets', async ({ page, context }) => {
+test('text and system files are ignored and dropped folders upload on both drop targets', async ({ page, context }) => {
     let uploads = 0
     await page.route('**/v1/files*', route => {
         uploads++
@@ -173,20 +173,28 @@ test('text, system files and folders leave the picker available on both drop tar
     const chromium = await context.newCDPSession(page)
     for (const target of ['header', 'button']) {
         await page.goto('/')
-        const picker = page.getByRole('button', { name: /click here to select one/i })
+        const picker = page.getByRole('button', { name: /click here to select files/i })
         const zone = target === 'header' ? page.locator('header') : picker
         await zone.drop({ data: { 'text/plain': 'just text' } })
         await zone.drop({ files: { name: '.DS_Store', mimeType: 'application/octet-stream', buffer: Buffer.from('metadata') } })
-        const bounds = (await zone.boundingBox())!
-        // Chromium exposes a real directory entry when dragging a local directory.
-        for (const type of ['dragEnter', 'dragOver', 'drop'] as const) {
-            await chromium.send('Input.dispatchDragEvent', {
-                type, x: bounds.x + 5, y: bounds.y + 5,
-                data: { items: [], files: [__dirname], dragOperationsMask: 1 },
-            })
-        }
-        await expect(page.getByText(/folders are unsupported/i)).toBeVisible()
         await picker.click({ trial: true })
+        expect(uploads).toBe(0)
+
+        await dropDirectory(chromium, zone, __dirname)
+        await expect.poll(() => uploads).toBeGreaterThan(0)
+        await expect(page.getByText('Network Error')).toBeVisible()
+        await picker.click({ trial: true })
+        uploads = 0
     }
-    expect(uploads).toBe(0)
 })
+
+/** Drag a local directory onto an element. Chromium exposes it as a real directory entry. */
+async function dropDirectory(chromium: CDPSession, target: Locator, path: string) {
+    const bounds = (await target.boundingBox())!
+    for (const type of ['dragEnter', 'dragOver', 'drop'] as const) {
+        await chromium.send('Input.dispatchDragEvent', {
+            type, x: bounds.x + 5, y: bounds.y + 5,
+            data: { items: [], files: [path], dragOperationsMask: 1 },
+        })
+    }
+}

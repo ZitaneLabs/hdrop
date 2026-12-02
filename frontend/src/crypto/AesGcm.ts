@@ -2,6 +2,8 @@
 export const FILE_AAD = new TextEncoder().encode('hdrop/v1/file')
 export const FILE_NAME_AAD = new TextEncoder().encode('hdrop/v1/filename')
 export const CHALLENGE_AAD = new TextEncoder().encode('hdrop/v1/challenge')
+// A folder's contents are its manifest, which must never be read as a file and vice versa.
+export const FOLDER_AAD = new TextEncoder().encode('hdrop/v1/folder')
 
 // Public, distinct, non-zero masks separate IVs within one upload.
 // Each upload must derive a fresh key; these masks do not ensure global uniqueness.

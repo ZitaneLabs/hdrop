@@ -1,6 +1,6 @@
 import { Inter } from 'next/font/google'
 
-import { Header, Footer } from '@/components'
+import { CacheCleanup, Header, Footer } from '@/components'
 
 import './globals.css'
 
@@ -22,6 +22,7 @@ export default function RootLayout({
         <Header />
         {children}
         <Footer />
+        <CacheCleanup />
       </body>
     </html>
   )

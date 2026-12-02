@@ -8,16 +8,20 @@ export type DownloadResult = { data: ArrayBuffer } | { folder: FolderManifest }
 export type DownloadProgressHandler = (phase: DownloadPhase, progress: number) => void
 export type DownloadCompleteHandler = (result: DownloadResult) => void
 export type DownloadFileNameHandler = (fileName: string) => void
+/** A file as the server stores it, with the key that decrypts it without the password or the server. */
+export type EncryptedFile = { data: ArrayBuffer, key: CryptoKey, params: AesGcmParams }
 export type DownloadFileParams = {
     accessToken: string
     password: string
     onProgressChange: DownloadProgressHandler
     onFileNameObtained: DownloadFileNameHandler
     onDownloadComplete: DownloadCompleteHandler
+    /** Receives a file's ciphertext once it decrypted successfully. Not called for folder manifests. */
+    onEncryptedFile?: (file: EncryptedFile) => void
 }
 
 export default class Downloader {
-    static async downloadFile({ accessToken, password, onProgressChange, onFileNameObtained, onDownloadComplete }: DownloadFileParams) {
+    static async downloadFile({ accessToken, password, onProgressChange, onFileNameObtained, onDownloadComplete, onEncryptedFile }: DownloadFileParams) {
         onProgressChange('validating', 0);
 
         // Solve challenge
@@ -52,13 +56,19 @@ export default class Downloader {
         onProgressChange('decrypting', 1);
         let result: DownloadResult
         try {
-            result = { data: await AesGcm.decrypt(fileBytes, derivedKey.key, aesBaseParams, FILE_AAD) }
+            result = { data: await Downloader.decryptFile({ data: fileBytes, key: derivedKey.key, params: aesBaseParams }) }
         } catch (e) {
             const manifest = await AesGcm.decrypt(fileBytes, derivedKey.key, aesBaseParams, FOLDER_AAD).catch(() => { throw e })
             result = { folder: parseManifest(manifest) }
         }
+        if ('data' in result) onEncryptedFile?.({ data: fileBytes, key: derivedKey.key, params: aesBaseParams })
 
         onDownloadComplete(result)
         onProgressChange('done', 1);
+    }
+
+    /** Decrypt a file downloaded earlier. */
+    static async decryptFile({ data, key, params }: EncryptedFile): Promise<ArrayBuffer> {
+        return await AesGcm.decrypt(data, key, params, FILE_AAD)
     }
 }

@@ -1,3 +1,4 @@
+export { default as CacheCleanup } from './CacheCleanup'
 export { default as CopyButton } from './CopyButton'
 export { default as DeleteButton } from './DeleteButton'
 export { default as ExpirySelector } from './ExpirySelector'

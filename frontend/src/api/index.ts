@@ -3,8 +3,12 @@ export { default as ApiClient } from './ApiClient'
 export {
     default as Downloader,
     type DownloadPhase,
-    type DownloadResult
+    type DownloadResult,
+    type EncryptedFile
 } from './Downloader'
+
+export { default as DiskCache, type FileStore } from './DiskCache'
+export { default as FileCache, type OpenedFile, type FileProgressHandler } from './FileCache'
 
 export {
     default as Uploader,

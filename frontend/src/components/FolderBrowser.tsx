@@ -1,10 +1,10 @@
 'use client'
 
-import { useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "react-hot-toast"
 import { ArrowLeft, ChevronRight, File as FileIcon, Folder } from "lucide-react"
 
-import { Downloader, DownloadPhase, FolderFile, FolderManifest, baseName, listDirectory } from "@/api"
+import { DiskCache, DownloadPhase, FileCache, FolderFile, FolderManifest, baseName, listDirectory } from "@/api"
 import FilePreview from "./FilePreview"
 
 type Props = {
@@ -37,13 +37,26 @@ function formatSize(bytes: number): string {
     return `${unit === 0 ? size : size.toFixed(1)} ${units[unit]}`
 }
 
-/** Browse a shared folder. Only the manifest is downloaded; files download when opened. */
+/** Browse a shared folder. Only the manifest is downloaded; files download when first opened. */
 export default function FolderBrowser({ name, manifest }: Props) {
     const [directory, setDirectory] = useState('')
     const [open, setOpen] = useState<OpenFile | null>(null)
     const opened = useRef<FolderFile | null>(null)
+    const cache = useRef<FileCache | null>(null)
     const listing = useMemo(() => listDirectory(manifest, directory), [manifest, directory])
     const segments = directory === '' ? [] : directory.split('/')
+
+    useEffect(() => {
+        const files = new FileCache(DiskCache.open(), (token, phase, progress) => {
+            if (opened.current?.accessToken === token) setOpen(current => current && { ...current, phase, progress })
+        })
+        cache.current = files
+        // Leaving the page cannot remove its cached files; the next page removes them (see DiskCache).
+        return () => {
+            cache.current = null
+            void files.close()
+        }
+    }, [])
 
     const closeFile = () => {
         opened.current = null
@@ -51,27 +64,22 @@ export default function FolderBrowser({ name, manifest }: Props) {
     }
 
     const openFile = (file: FolderFile) => {
+        if (cache.current === null) return
         opened.current = file
-        setOpen({ file, phase: 'validating', progress: 0 })
-        // Ignore updates from a download the user has since left.
-        const update = (change: Partial<OpenFile>) => {
-            if (opened.current === file) setOpen(current => current && { ...current, ...change })
-        }
-        Downloader.downloadFile({
-            accessToken: file.accessToken,
-            password: file.password,
-            onProgressChange: (phase, progress) => update({ phase, progress }),
-            onFileNameObtained: () => {},
-            onDownloadComplete: result => {
-                if (!('data' in result)) throw new Error('Folders cannot contain folder links')
-                update({ data: result.data })
+        const { phase, progress, done } = cache.current.open(file)
+        setOpen({ file, phase, progress })
+        // Ignore the outcome of a download the user has since left.
+        done.then(
+            data => {
+                if (opened.current === file) setOpen(current => current && { ...current, data })
             },
-        }).catch(e => {
-            if (opened.current !== file) return
-            console.error(e)
-            toast.error(e.message, { duration: 10000 })
-            closeFile()
-        })
+            e => {
+                if (opened.current !== file) return
+                console.error(e)
+                toast.error(e.message, { duration: 10000 })
+                closeFile()
+            },
+        )
     }
 
     const navigate = (path: string) => {

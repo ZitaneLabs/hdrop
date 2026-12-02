@@ -34,9 +34,9 @@ with tempfile.TemporaryDirectory() as staging:
     digest = hashlib.sha256(installer).hexdigest()
     quick_supported = b"# hdrop: supports-piped-install" in installer.splitlines()
 
-command = f"""( installer=$(mktemp) && trap 'rm -f -- "$installer"' EXIT &&
+command = f"""( installer=$(mktemp) &&
   curl -fsSLo "$installer" https://github.com/{repo}/releases/download/{tag}/install.sh &&
-  printf '{digest}  %s\\n' "$installer" | sha256sum --check --status &&
+  printf '%s  %s\\n' '{digest}' "$installer" | sha256sum --check &&
   bash "$installer" {tag} )"""
 verified_code = '<code id="verified-command">'
 replacements = {

@@ -31,9 +31,9 @@
         <h2 id="install-title">Install on a VPS</h2>
         <fieldset id="install-methods">
           <legend class="sr-only">Installation method</legend>
-          <label><input type="radio" name="install-method" value="quick" disabled>Quick install</label>
-          <label><input type="radio" name="install-method" value="verified" disabled>Verified install</label>
-          <label><input type="radio" name="install-method" value="source" checked>From source</label>
+          <label><input type="radio" name="install-method" value="quick" disabled>Quick Install</label>
+          <label><input type="radio" name="install-method" value="verified" disabled>Verified Install</label>
+          <label><input type="radio" name="install-method" value="source" checked>From Source</label>
         </fieldset>
       </div>
       <div class="command-line">
@@ -50,15 +50,7 @@
         </button>
       </div>
       <span id="copy-status" role="status" class="sr-only"></span>
-      <p class="note" data-method="quick">Runs the latest installer without verifying it first. It verifies the deployment bundle and pulls prebuilt images by digest.</p>
-      <p class="note" data-method="verified">Checks the installer’s SHA-256 against the attested copy before running it. The installer then verifies the bundle and pulls prebuilt images by digest. <a href="https://github.com/ZitaneLabs/hdrop/blob/main/docs/installation.md#verify-the-installer">Verify the attestation yourself</a>.</p>
-      <p class="note" data-method="source">Builds hdrop’s Docker images on your VPS from a Git checkout. Allow extra time for the first build. <a href="https://github.com/ZitaneLabs/hdrop/blob/main/docs/installation.md#single-vps">Source setup guide</a>.</p>
-      <p class="note">Use interactive SSH on a Debian or Ubuntu VPS. Point a hostname at it and keep TCP ports 80 and 443 free and reachable.
-        <span data-method="quick verified">Install curl and stable <a href="https://github.com/cli/cli/blob/trunk/docs/install_linux.md">GitHub CLI 2.102.0+</a> first. <a href="https://github.com/ZitaneLabs/hdrop/blob/main/docs/installation.md#verified-releases">Release setup guide</a>.</span>
-        <span data-method="source">Install Git first.</span>
-      </p>
-      <p class="note no-release">Release installs become available after the first stable release.</p>
-      <p class="note file-install-only">Quick install is unavailable because this release needs the installer to run from a file.</p>
+      <p class="note">Point your domain to your VPS and ensure TCP ports 80 and 443 are open and available. <a href="https://github.com/ZitaneLabs/hdrop/blob/main/docs/installation.md">Installation documentation</a></p>
     </section>
 
     <div class="details">

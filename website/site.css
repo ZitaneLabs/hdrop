@@ -47,13 +47,10 @@ header a, footer { font-size: .85rem; color: var(--muted); }
 #install-methods { min-width: 0; gap: 0 .9rem; }
 #install-methods label { padding-block: .4rem; }
 label:has(input:disabled) { color: #888c89; cursor: default; }
-[data-method], .no-release, .file-install-only { display: none; }
-#install:has([value="quick"]:checked) [data-method~="quick"],
-#install:has([value="verified"]:checked) [data-method~="verified"],
-#install:has([value="source"]:checked) [data-method~="source"],
-#install:has([value="verified"]:disabled) .no-release,
-#install:has([value="quick"]:disabled):has([value="verified"]:enabled) .file-install-only { display: revert; }
-#install p.note + p.note { margin-top: .2rem; }
+[data-method] { display: none; }
+#install:has([value="quick"]:checked) [data-method="quick"],
+#install:has([value="verified"]:checked) [data-method="verified"],
+#install:has([value="source"]:checked) [data-method="source"] { display: block; }
 h2, figcaption > span { font-size: .95rem; font-weight: 600; }
 .command-line {
   position: relative;

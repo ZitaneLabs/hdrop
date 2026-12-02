@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # Install a published hdrop release on a Linux VPS.
+# hdrop: supports-piped-install
+# Bash must parse this whole group before a streamed download can change the VPS.
+{
 set -euo pipefail
 
 die() { echo "$*" >&2; exit 1; }
@@ -66,6 +69,16 @@ elif [[ -n $(find . -mindepth 1 -maxdepth 1 ! -name .releases -print -quit) ]]; 
     die 'Choose an empty directory or an existing hdrop release installation.'
 fi
 
+action=--start
+setup_input=0
+if [[ -f .env ]]; then
+    action=--update
+elif [[ -z ${BASH_SOURCE[0]:-} ]]; then
+    # Bash is reading the installer from stdin. Give the wizard the SSH terminal.
+    [[ -t 1 ]] && exec {setup_input}</dev/tty ||
+        die 'First-time setup needs an interactive terminal. Run this command in your SSH session.'
+fi
+
 mkdir -p .releases
 payload=.releases/$tag
 stage=$(mktemp -d "$dir/.releases/.install.XXXXXXXX")
@@ -79,6 +92,5 @@ fi
 # One rename selects all versioned files; .env, override mounts and project volumes stay at the root.
 printf 'include: [./.releases/%s/docker-compose.yml]\n' "$tag" > "$stage/compose.yml"
 mv -T -- "$stage/compose.yml" docker-compose.yml
-action=--start
-if [[ -f .env ]]; then action=--update; fi
-HDROP_INSTALL_DIR=$dir bash "$payload/scripts/vps-install.sh" "$action"
+HDROP_INSTALL_DIR=$dir bash "$payload/scripts/vps-install.sh" "$action" <&"$setup_input"
+}

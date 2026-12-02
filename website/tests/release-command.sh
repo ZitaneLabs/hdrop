@@ -35,12 +35,26 @@ render=(python3 website/release-command.py "$page")
 export TAG='' MODE=ok
 "${render[@]}"
 cmp website/index.html "$page"
+grep -Fq 'value="source" checked' "$page"
+grep -Fq 'value="verified" disabled' "$page"
+grep -Fq 'value="quick" disabled' "$page"
 
 export TAG=v1.2.3
 if MODE=api-error "${render[@]}" 2>/dev/null; then exit 1; fi
 if MODE=unverified "${render[@]}" 2>/dev/null; then exit 1; fi
+if TAG=v1.2.3-rc.1 "${render[@]}" 2>/dev/null; then exit 1; fi
 cmp website/index.html "$page"
+for legacy in v0.1.0 v1.2.3; do
+    TAG=$legacy "${render[@]}"
+    grep -Fq 'value="quick" disabled' "$page"
+    grep -Fq 'value="verified" checked' "$page"
+    grep -Fq "releases/download/$legacy/install.sh" "$page"
+    cp website/index.html "$page"
+done
+grep -Fx '# hdrop: supports-piped-install' scripts/install-release.sh >> "$INSTALLER"
 "${render[@]}"
+grep -Fq 'value="quick" checked' "$page"
+if grep -Eq 'value="(source|verified)" (checked|disabled)' "$page"; then exit 1; fi
 command=$(python3 - "$page" <<'PY'
 import html
 from pathlib import Path
@@ -48,9 +62,15 @@ import re
 import sys
 
 page = Path(sys.argv[1]).read_text()
-assert "docs/installation.md#verified-releases" in page
-# The copy button reads the code element's textContent.
-print(html.unescape(re.search(r'<code id="commands">([^<]+)</code>', page).group(1)))
+assert "docs/installation.md#verify-the-installer" in page
+
+def command(method):
+    match = re.search(rf'<code id="{method}-command"[^>]*>(.*?)</code>', page, re.S)
+    return html.unescape(match.group(1).replace('<wbr>', ''))
+
+assert command("quick") == "curl -fsSL https://github.com/ZitaneLabs/hdrop/releases/latest/download/install.sh | bash"
+assert command("source") == "git clone https://github.com/ZitaneLabs/hdrop.git && ./hdrop/scripts/vps-install.sh --start"
+print(command("verified"))
 PY
 )
 TMPDIR="$tmp/downloads" bash -c "$command"
@@ -59,4 +79,8 @@ rm "$RAN"
 echo '# altered after publication' >> "$INSTALLER"
 if TMPDIR="$tmp/downloads" bash -c "$command"; then exit 1; fi
 [[ ! -e $RAN && -z $(ls -A "$tmp/downloads") ]]
+if [[ ${1:-} == --browser ]]; then
+    cp -r website/{site.css,site.js,assets} "$tmp/"
+    node frontend/scripts/test-website-install.mjs "$page"
+fi
 echo 'Release command checks passed.'

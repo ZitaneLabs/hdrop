@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the Pages install command from the latest published release."""
+"""Enable release installs on Pages after verifying the latest stable installer."""
 import hashlib
 import html
 from pathlib import Path
@@ -30,18 +30,26 @@ with tempfile.TemporaryDirectory() as staging:
         "--bundle", "hdrop-deploy.sigstore.json", "--source-ref", f"refs/tags/{tag}",
         "--signer-workflow", f"{repo}/.github/workflows/release.yml", "--deny-self-hosted-runners",
     ], check=True, cwd=staging)
-    digest = hashlib.sha256(Path(staging, "install.sh").read_bytes()).hexdigest()
+    installer = Path(staging, "install.sh").read_bytes()
+    digest = hashlib.sha256(installer).hexdigest()
+    quick_supported = b"# hdrop: supports-piped-install" in installer.splitlines()
 
 command = f"""( installer=$(mktemp) && trap 'rm -f -- "$installer"' EXIT &&
   curl -fsSLo "$installer" https://github.com/{repo}/releases/download/{tag}/install.sh &&
   printf '{digest}  %s\\n' "$installer" | sha256sum --check --status &&
   bash "$installer" {tag} )"""
-guide = (f'Requires stable GitHub CLI (<code>gh</code>) 2.102.0 or newer. <a href="https://github.com/{repo}'
-         '/blob/main/docs/installation.md#verified-releases">Release setup guide</a>')
-source = page.read_text()
-source, commands = re.subn(r'(<code id="commands">).*?(</code>)',
-                           lambda m: m[1] + html.escape(command, quote=False) + m[2], source, flags=re.S)
-source, guides = re.subn(r'<a id="setup-guide" [^>]+>[^<]+</a>', guide, source)
-if (commands, guides) != (1, 1):
-    sys.exit("Expected one install command and setup guide in the website template")
-page.write_text(source)
+verified_code = '<code id="verified-command">'
+replacements = {
+    verified_code + '</code>': verified_code + html.escape(command, quote=False) + '</code>',
+    'value="verified" disabled': 'value="verified"' if quick_supported else 'value="verified" checked',
+    'value="source" checked': 'value="source"',
+}
+if quick_supported:
+    replacements['value="quick" disabled'] = 'value="quick" checked'
+
+source = page.read_text(encoding="utf-8")
+for marker, replacement in replacements.items():
+    if source.count(marker) != 1:
+        sys.exit(f"Expected one {marker!r} in the website template")
+    source = source.replace(marker, replacement)
+page.write_text(source, encoding="utf-8")

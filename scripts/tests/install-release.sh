@@ -44,6 +44,11 @@ set -eu
 cd "$HDROP_INSTALL_DIR"
 echo "$1" >> calls
 if [[ $1 == --start ]]; then
+    if [[ -n ${HDROP_TEST_PROMPT:-} ]]; then
+        [[ -t 0 && -t 1 ]]
+        read -r answer
+        [[ $answer == "$HDROP_TEST_PROMPT" ]]
+    fi
     printf '%s\n' COMPOSE_PROFILES=bundled-postgres HDROP_SITE_ADDRESS=drop.example \
         HDROP_PUBLIC_URL=https://drop.example DATABASE_URL=postgres://postgres/hdrop > .env
 fi
@@ -63,6 +68,8 @@ bundle v1.0.0
 bundle v1.0.1
 bundle v1.0.2 v1.0.0
 bundle v1.0.3
+if sed '$d' "$installer" | bash -s -- v1.0.0 partial > "$work/log" 2>&1; then exit 1; fi
+[[ ! -e $HDROP_TEST_DOWNLOADS/curl-called && ! -e partial ]]
 for version in 2.45.0 2.101.0 2.102.0-rc.1 unknown; do
     HDROP_TEST_GH_VERSION=$version reject
     grep -Fq '2.102.0 or newer' "$work/log"
@@ -88,8 +95,14 @@ grep -Fq 'parent directories' "$work/log"
 [[ ! -e unrelated/nested ]]
 
 # Default latest and install-dir, explicit updates, and reruns preserve state.
-bash "$installer"
+export installer
+if cat "$installer" | setsid --wait bash -s -- v1.0.0 headless > "$work/log" 2>&1; then exit 1; fi
+grep -Fq 'First-time setup needs an interactive terminal' "$work/log"
+[[ ! -e headless/docker-compose.yml ]]
+printf 'wizard answer\n' | HDROP_TEST_PROMPT='wizard answer' script -qec 'cat "$installer" | bash' /dev/null > "$work/log"
 [[ $(<hdrop/calls) == --start ]]
+bash "$installer" v1.0.0 verified-install
+[[ $(<verified-install/calls) == --start ]]
 cp hdrop/.env original
 cat > hdrop/docker-compose.override.yml <<'COMPOSE'
 services:
@@ -99,7 +112,7 @@ services:
 COMPOSE
 cp hdrop/docker-compose.override.yml override
 HDROP_TEST_GH_VERSION=2.103.0 bash "$installer" v1.0.1 hdrop
-bash "$installer" v1.0.1 hdrop
+cat "$installer" | setsid --wait bash -s -- v1.0.1 hdrop
 [[ $(<hdrop/calls) == $'--start\n--update\n--update' && -d hdrop/.releases/v1.0.0 ]]
 cmp original hdrop/.env
 cmp override hdrop/docker-compose.override.yml

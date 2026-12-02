@@ -1,36 +1,44 @@
 name: Website
 
 on:
-  pull_request:
-    branches: [development]
+  pull_request: &site-changes
+    branches: [main]
     paths:
       - 'website/**'
       - '.github/workflows/website.yml'
-  push:
-    branches: [development]
-    paths:
-      - 'website/**'
-      - '.github/workflows/website.yml'
+  push: *site-changes
   workflow_dispatch:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
 
 permissions:
   contents: read
 
 jobs:
   build:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Check and package the static site
         run: |
           node --check website/site.js
+          bash website/tests/release-command.sh
           mkdir _site
           cp -r website/{index.html,site.css,site.js,assets} _site/
-      - uses: actions/upload-pages-artifact@v5
-        if: github.ref == 'refs/heads/development'
+      - name: Render the verified installer command
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 website/release-command.py _site/index.html
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        if: github.ref == 'refs/heads/main'
 
   deploy:
-    if: github.ref == 'refs/heads/development'
+    if: github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -43,4 +51,4 @@ jobs:
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

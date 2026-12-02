@@ -13,5 +13,6 @@ diesel::table! {
         expiresAt -> Timestamptz,
         challengeData -> Text,
         challengeHash -> Text,
+        parentUuid -> Nullable<Uuid>,
     }
 }

@@ -21,6 +21,12 @@ pub enum Error {
     ),
     #[error("{0}")]
     DeadpoolInteract(#[from] deadpool_diesel::postgres::InteractError),
+    /// A folder member is unknown or its update token does not match.
+    #[error("Folder member not found or not owned by the uploader")]
+    UnauthorizedMember,
+    /// A folder member is listed twice, expired, or already part of a folder.
+    #[error("Folder member cannot be added to a folder")]
+    InvalidMember,
 }
 
 impl Error {

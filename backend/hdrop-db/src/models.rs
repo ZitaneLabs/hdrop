@@ -25,6 +25,8 @@ pub struct File {
     pub expiresAt: Timestamp,
     pub challengeData: String,
     pub challengeHash: String,
+    /// The folder this file belongs to, if any.
+    pub parentUuid: Option<Uuid>,
 }
 
 #[derive(Default, Serialize, Deserialize, Debug, Insertable, Identifiable, AsChangeset)]

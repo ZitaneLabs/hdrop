@@ -74,6 +74,8 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Verify frontend runtimes, routing, and browser flows
         run: bash frontend/scripts/test-static.sh hdrop-web:test hdrop-web:nextjs-test
+      - name: Check website install methods in Chromium
+        run: bash website/tests/release-command.sh --browser
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

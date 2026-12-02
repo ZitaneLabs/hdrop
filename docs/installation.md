@@ -11,13 +11,19 @@ Point your hostname (e.g. `drop.example.com`) at the VPS using AAAA for reachabl
 
 ## Verified releases
 
-On a Debian or Ubuntu VPS (amd64 or arm64), install `curl` and a stable [GitHub CLI 2.102.0 or newer](https://github.com/cli/cli/blob/trunk/docs/install_linux.md). The installer can set up the required Docker Compose 2.24.6+ with sudo.
+For either prebuilt method, install `curl` and a stable [GitHub CLI 2.102.0 or newer](https://github.com/cli/cli/blob/trunk/docs/install_linux.md) on your Debian or Ubuntu VPS (amd64 or arm64). The installer can set up the required Docker Compose 2.24.6+ with sudo.
 
-Use a new or empty directory for a fresh install (default `./hdrop`) and the same release directory for updates. Run the [website's install command](https://zitanelabs.github.io/hdrop/) over SSH and follow the [first-start prompts](#first-start). Until the first stable release, the site shows the source command below.
+In an interactive SSH session, run an install command from the [hdrop website](https://zitanelabs.github.io/hdrop/#install) and follow the [first-start prompts](#first-start). Use a new or empty destination (default `./hdrop`) for a fresh release install and the same directory for updates.
 
-The Pages workflow verifies the installer's attestation and embeds its SHA-256 in the command. The command checks that digest before execution. The installer verifies the archive against the tagged GitHub Actions workflow, then pulls the wizard, Rust API and static Nginx frontend by digest. The VPS needs no Rust or Node.js toolchain. Allow outbound HTTPS to GitHub, its release assets, Sigstore trust roots and the image registries. IPv6-only hosts may need NAT64 for IPv4-only endpoints.
+- **Quick install** pipes the latest stable installer directly into Bash. The installer itself runs without prior verification.
+- **Verified install** checks the installer's SHA-256 before running it. Pages verifies the installer's attestation before embedding that checksum in the command. Use this for fresh `v0.1.0` installs because that release cannot run its wizard through `curl | bash`.
+- **From source** builds hdrop locally from a [Git checkout](#single-vps). It takes longer and works before a stable release is available.
 
-For manual verification, run this in Bash from the parent of your intended `hdrop` directory. Enter a tag from [Releases](https://github.com/ZitaneLabs/hdrop/releases).
+Both release methods verify the deployment archive against the tagged GitHub Actions workflow, then pull the prebuilt wizard, Rust API and static Nginx frontend by digest. The VPS needs no Rust or Node.js toolchain. Allow outbound HTTPS to GitHub, its release assets, Sigstore trust roots and the image registries. IPv6-only hosts may need NAT64 for IPv4-only endpoints.
+
+### Verify the installer
+
+To check the installer's attestation independently, run this in Bash from the parent of your intended `hdrop` directory. Enter a tag from [Releases](https://github.com/ZitaneLabs/hdrop/releases).
 
 ```bash
 (
@@ -181,7 +187,7 @@ Release requires a maintained image, first-boot setup and startup, clean-install
 
 Back up first. Keep the project directory, `.env` and any Compose override to reuse your volumes.
 
-- **Verified release.** [Install the new tag](#verified-releases) in the same directory. The installer verifies the bundle, reuses `.env` and `docker-compose.override.yml`, pulls the pinned images and checks HTTPS. If interrupted, retry the same tag and directory.
+- **Prebuilt release.** [Install the new tag](#verified-releases) in the same directory. The installer verifies the bundle, reuses `.env` and `docker-compose.override.yml`, pulls the pinned images and checks HTTPS. If interrupted, retry the same tag and directory.
 - **Source checkout.** Run `git pull --ff-only` or unpack the new Git archive. Then `./scripts/vps-install.sh --update` pulls enabled images, rebuilds the API and frontend with fresh bases, waits for healthy services and checks public HTTPS. Retry a failed start with `./scripts/vps-install.sh --start`.
 - **Source checkout with a Compose override.** From the updated checkout, run the commands below, then repeat the browser check.
 

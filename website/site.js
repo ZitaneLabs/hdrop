@@ -1,22 +1,28 @@
 const copy = document.getElementById('copy')
-const commands = document.getElementById('commands')
+const methods = document.getElementById('install-methods')
 const label = document.getElementById('copy-label')
 const status = document.getElementById('copy-status')
 
 copy.hidden = false
 copy.addEventListener('click', async () => {
+  const selected = methods.querySelector('input:checked')
+  const command = document.getElementById(selected.value + '-command')
   try {
-    await navigator.clipboard.writeText(commands.textContent)
+    await navigator.clipboard.writeText(command.textContent)
+    if (!selected.checked) return
     label.textContent = 'Copied'
-    status.textContent = 'Installation commands copied.'
+    status.textContent = 'Installation command copied.'
   } catch {
-    window.getSelection().selectAllChildren(commands)
+    if (!selected.checked) return
+    window.getSelection().selectAllChildren(command)
     label.textContent = 'Text selected'
-    status.textContent = 'Commands selected. Use your device’s copy command.'
+    status.textContent = 'Command selected. Use your device’s copy command.'
   }
 })
 
-copy.addEventListener('blur', () => {
+function resetCopy() {
   label.textContent = 'Copy'
   status.textContent = ''
-})
+}
+copy.addEventListener('blur', resetCopy)
+methods.addEventListener('change', resetCopy)

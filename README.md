@@ -37,7 +37,7 @@
 
 ## Production environment
 
-Point your domain at your VPS or homelab server. [Verified releases](./docs/installation.md#verified-releases) ship the API and static frontend as Docker images for AMD64 and ARM64 Linux. A Raspberry Pi running 64-bit Debian or Ubuntu uses the ARM64 images.
+Point your domain at your VPS or homelab server and choose an [installation method](https://zitanelabs.github.io/hdrop/#install). [Prebuilt releases](./docs/installation.md#verified-releases) ship the API and static frontend as Docker images for AMD64 and ARM64 Linux. A Raspberry Pi running 64-bit Debian or Ubuntu uses the ARM64 images.
 To build from source, run `./scripts/vps-install.sh --start` from a checkout. Both installers configure HTTPS, storage and PostgreSQL through the same wizard. See the [installation guide](./docs/installation.md) for managed services, backups and updates.
 
 ## Development

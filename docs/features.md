@@ -13,6 +13,7 @@ This repository contains a self-hosted file hosting solution that offers a wide 
 - **Metrics with Prometheus**: Monitor and analyze system performance and usage statistics using Prometheus.
 - **Extensive Logging/Tracing**: Gain valuable insights into system operations through comprehensive logging and tracing capabilities, facilitating troubleshooting and auditing.
 - **Password-protected downloads.** The recipient's browser solves a challenge before the API returns file data or an object URL. Anyone with a public object URL can fetch the ciphertext. Decryption requires the password. [Encryption and cryptography](./crypto.md)
+- **End-to-End Encrypted Folders**: Drop a folder to share it with one link. Recipients browse it and download single files on demand. The server sees encrypted files and which belong together, never names, paths or keys.
 - **Direct Accessibility of Content**: Enables users to directly access and view downloaded content, such as text files, images, and videos, directly in their browsers.
 
 Refer to the repository documentation and guides for detailed instructions on deploying and configuring Hdrop.

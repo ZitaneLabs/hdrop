@@ -100,6 +100,35 @@ Decrypting under a different domain fails authentication. This means if a malici
 ### Delete file
 > The Update Token `Tu` is used to authenticate the caller.
 
+## Folder Sharing
+
+A folder is an encrypted manifest that references individually encrypted files.
+It uses the file protocol above unchanged. Only the manifest's content domain differs.
+
+1. Upload each file as above, with its own random password, key, IV and challenge. The upload is marked `pending`, so the server expires it within an hour unless a folder claims it.
+2. Build a manifest listing every file's relative path, size, access token and password, and every directory, so empty ones survive.
+3. Upload the manifest as a file named after the folder, encrypting its contents using `AES-256-GCM-ENC(IV, K, Manifest, "hdrop/v1/folder")`. The upload lists each file's access token and update token. The server checks the update tokens and makes the files members of the manifest in one transaction.
+4. Share the manifest's link and password like a single file's.
+
+| Object            | AAD               |
+| ----------------- | ----------------- |
+| Folder manifest   | `hdrop/v1/folder` |
+
+The server learns how many files a folder holds, their encrypted sizes and which belong together. It never receives file names, paths, directory structure or keys.
+
+The recipient downloads and decrypts the manifest only. Decryption tries the file domain, then the folder domain. Authentication lets exactly one succeed, so a manifest is never shown as a file and a file never as a folder. Opening a file in the folder downloads and decrypts that file alone, with the access token and password from the manifest. The client normalizes manifest paths, so they cannot leave the folder.
+
+Members follow their folder: they share its expiry, are deleted with it and cannot be managed on their own. If an upload fails, the client deletes the files it uploaded. Anything left behind expires as `pending`.
+
+### Reopening Files
+
+Opened files are cached so that reopening one downloads nothing:
+
+- Every downloaded file's ciphertext, exactly as the server stores it, goes to IndexedDB. Its key `K` stays in memory as a non-extractable `CryptoKey`, so reopening a file decrypts it from disk with `AES-256-GCM-DEC(IV, K, EF, "hdrop/v1/file")`, without the password, PBKDF2 or the server.
+- Decrypted files are kept only while shown, and neither they nor keys are written to disk. A cached record therefore reveals nothing the server does not already hold.
+- Each page owns its records and holds a Web Lock while it is open. Closing the folder removes them. Browsers abort writes of a page that is being left, so the next page of the site removes every record whose lock nobody holds.
+- Where IndexedDB or Web Locks are unavailable, reopened files are downloaded again.
+
 ## File Retrieval
 
 ### Key Derivation

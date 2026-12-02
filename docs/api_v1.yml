@@ -21,6 +21,10 @@ paths:
   /files:
     post:
       summary: Upload a file
+      description: |
+        Upload a file, or the encrypted manifest of a folder.
+        A folder's files are uploaded first with `pending`. The manifest then lists them in `members`,
+        which adds them to the folder in one step. Members share the folder's expiry and are deleted with it.
       tags:
         - files
       operationId: uploadFile
@@ -60,6 +64,7 @@ paths:
           $ref: "#/components/responses/Error"
     delete:
       summary: Delete a file
+      description: Deleting a folder deletes its members. Members cannot be deleted on their own (`409`).
       tags:
         - files
       operationId: deleteFile
@@ -81,6 +86,7 @@ paths:
   /files/{access_token}/expiry:
     post:
       summary: Set file expiry
+      description: A folder's expiry applies to its members. Members cannot change their own expiry (`409`).
       tags:
         - files
       operationId: setFileExpiry
@@ -187,6 +193,20 @@ components:
                 format: base64
               challenge_hash:
                 type: string
+              pending:
+                description: |
+                  `true` for a file that will be added to a folder.
+                  It expires after one hour instead of 24 hours unless a folder claims it.
+                type: string
+                enum: ['true']
+              members:
+                description: |
+                  JSON array of at most 1,000 files to add to the folder whose manifest this is, each proven by its update token.
+                  Members must be live and must not belong to or be a folder. Unknown members or wrong update tokens
+                  return `401`, other invalid members `400`. Nothing is stored on failure.
+                type: string
+                format: json
+                example: '[{"access_token":"a1b2c","update_token":"0f1e2d3c"}]'
     SetFileExpiry:
       required: true
       description: Set file expiry
